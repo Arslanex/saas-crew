@@ -114,7 +114,7 @@ Görev durumu: `proposed` (öneri; yalnız onayla başlar), `todo`, `taken`, `bl
 
 ## Backlog
 
-Backlog (`.claude/plan/backlog.yaml`) faza bağlanmamış bulguların birikimidir. Reviewer kapsamı aşan mimari borcu ya da riski `nightshift flag ... --backlog --topic <konu> --severity <önem>` ile oraya yazar; bir işi bekletmez. Aynı paket ve konu tek maddedir: ikinci kez bulunan madde yeniden açılmaz, tekrar sayısı artar. Önem `security` (güvenlik), `data` (veri bütünlüğü), `ops` (işletim) ya da `quality` (kalite) olur. Karar senindir: `nightshift plan triage` ile maddeyi bir göreve bağlarsın (plana al), sonraki faza ertelersin ya da bırakırsın. Faz kapanışı birikime bakar: `security` ya da `data` maddesi kararsızken faz arşivlenmez, ötekiler listelenir. `nightshift digest` karar bekleyen maddeleri gösterir.
+Backlog (`.claude/plan/backlog.yaml`) faza bağlanmamış bulguların birikimidir. Reviewer kapsamı aşan mimari borcu ya da riski `nightshift flag ... --backlog --topic <konu> --severity <önem>` ile oraya yazar; bir işi bekletmez. Aynı paket ve konu tek maddedir: ikinci kez bulunan madde yeniden açılmaz, tekrar sayısı artar. Önem `security` (güvenlik), `data` (veri bütünlüğü), `ops` (işletim) ya da `quality` (kalite) olur. Karar senindir: `nightshift plan triage` ile maddeyi bir göreve bağlarsın (plana al; görev vermezsen faz dışı bakım şeridinde `M` düzeltme görevi açılır), sonraki faza ertelersin ya da bırakırsın. Faz kapanışı birikime bakar: `security` ya da `data` maddesi kararsızken faz arşivlenmez, ötekiler listelenir. `nightshift digest` karar bekleyen maddeleri gösterir.
 
 ## Bayrak
 

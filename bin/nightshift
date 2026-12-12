@@ -345,17 +345,21 @@ class Project:
             raise Refuse(f"{ident} arşivde (.claude/work/archive/); kapanmış iş değiştirilemez")
         raise Refuse(f"iş kaydı yok: {ident}")
 
-    def archived_ids(self) -> set[str]:
-        out = set()
+    def archived_rows(self) -> list[dict]:
+        """Arşivlenmiş iş satırları: archive/<faz>.jsonl (fazın işleri) ve archive/<yıl>.jsonl (fazsız ya da şerit işleri)."""
+        out = []
         for path in sorted((self.work / "archive").glob("*.jsonl")):
             for line in path.read_text(encoding="utf-8").splitlines():
                 try:
                     row = json.loads(line)
                 except ValueError:
                     continue
-                if ID.match(str(row.get("id", ""))):
-                    out.add(row["id"])
+                if isinstance(row, dict) and ID.match(str(row.get("id", ""))):
+                    out.append(row)
         return out
+
+    def archived_ids(self) -> set[str]:
+        return {row["id"] for row in self.archived_rows()}
 
     def save(self, rec: dict) -> None:
         rec["updated"] = stamp()
@@ -1446,6 +1450,15 @@ def show_for(project: Project, rec: dict, role: str) -> None:
 
 def cmd_show(project: Project, a) -> int:
     """Tek işin özeti (salt okuma): durum, risk, base, worktree, dosyalar, akışlar, kapı komutları, son raporlar."""
+    row = next((r for r in project.archived_rows() if r["id"] == a.id), None) if ID.match(a.id) and \
+        not any(r.get("id") == a.id for r in project.records()) else None
+    if row is not None:   # arşivlenmiş iş: kayıt satırı ve olayları (salt okuma)
+        print(f"{row['id']} [{row.get('status')}] {row.get('title')}  (arşivde)")
+        print("  " + work_summary(row, row.get("events") or []))
+        print(f"  base {row.get('base')}  dal {row.get('branch')}  kapandı {row.get('closed')}")
+        for f in row.get("flows") or []:
+            print(f"    akış {f}")
+        return 0
     rec = project.record(a.id)
     if getattr(a, "role", None):
         show_for(project, rec, a.role)
@@ -1871,7 +1884,7 @@ def cmd_take(project: Project, a) -> int:
     pl.require()
     with project.mutex():
         pid, ph, t = pl.find(a.task)
-        if ph.get("status") != "active":
+        if ph.get("status") not in ("active", "lane"):
             raise Refuse(f"{pid} aktif değil (durum {ph.get('status')}): nightshift plan phase {pid} --activate")
         if t.get("status") not in ("todo", "failed"):
             raise Refuse(f"{a.task} alınamaz, durum: {t.get('status')}")
@@ -2097,6 +2110,47 @@ def cmd_digest(project: Project, a) -> int:
     return 0
 
 
+def work_summary(rec: dict, events: list[dict]) -> str:
+    """İşin tek satırlık özeti (faz özeti ve arşiv show): commit, risk, inceleme hükmü, tur, onay nedeni."""
+    approved = [e for e in events if e.get("event") == "approved"]
+    closed = [e for e in events if (e.get("data") or {}).get("kind") == "closed"]
+    reports = [e for e in events if e.get("event") == "report" and (e.get("data") or {}).get("commit")]
+    commit = ((approved[-1] if approved else reports[-1] if reports else {}).get("data") or {}).get("commit")
+    review = latest_report(events, "reviewer")
+    verdict = ((review or {}).get("data") or {}).get("verdict")
+    plan_ok = ((closed[-1] if closed else {}).get("data") or {}).get("approval")
+    why = approved[-1].get("why") if approved else plan_ok or "gerekmedi"
+    return (f"commit {str(commit or '?')[:10]}, risk {rec.get('risk') or '?'}, hüküm {verdict or '-'}, "
+            f"tur {rec.get('rounds', '?')}, onay: {' '.join(str(why).split())}")
+
+
+def phase_summary(project: Project, pl, pid: str) -> None:
+    """Arşivlenen fazın özeti (.claude/plan/archive/<faz>.summary.md, git'te): iş başına tek satır."""
+    ph = pl.load(pid)
+    live = {r.get("id"): (r, project.all_events(r.get("id"))) for r in project.records()}
+    gone = {r["id"]: (r, r.get("events") or []) for r in project.archived_rows()}
+    ap = plan_module().approval(ph)
+    lines = [f"# {pid} — {ph.get('title') or ''}", ""]
+    if ph.get("goal"):
+        lines.append(f"Amaç: {ph['goal']}")
+    if ph.get("exit"):
+        lines.append(f"Çıkış akışları: {', '.join(ph['exit'])}")
+    if ap:
+        lines.append(f"Plan onayı: {' '.join(str(ap.get('why') or '').split())} ({ap.get('by') or '?'}, {ap.get('at') or '?'})")
+    lines += ["", "| görev | iş | başlık | özet |", "|---|---|---|---|"]
+    cell = lambda x: " ".join(str(x or "").split()).replace("|", "/")
+    for tid, t in ph["tasks"].items():
+        rec, events = live.get(t.get("work")) or gone.get(t.get("work")) or ({}, [])
+        if t.get("status") == "dropped":
+            text = f"düşürüldü: {t.get('note') or '-'}"
+        elif not rec:
+            text = t.get("status") or "?"
+        else:
+            text = work_summary(rec, events)
+        lines.append(f"| {tid} | {t.get('work') or '-'} | {cell(t.get('title'))} | {cell(text)} |")
+    plan_module().write_atomic(pl.dir / "archive" / f"{pid}.summary.md", "\n".join(lines) + "\n")
+
+
 def archive_phases(project: Project, pl) -> list[str]:
     """Biten fazları archive/ altına taşır (çağıran mutex'i tutar); taşınanları döner."""
     pm = plan_module()
@@ -2112,6 +2166,8 @@ def archive_phases(project: Project, pl) -> list[str]:
         index[pid] = {"title": ph.get("title"), "status": "done", "tasks": len(ph["tasks"]), "archive": rel}
         moved.append(pid)
     pl.write_index(index)
+    for pid in moved:
+        phase_summary(project, pl, pid)
     return moved
 
 
@@ -2148,8 +2204,10 @@ def cmd_archive(project: Project, a) -> int:
                 else:
                     print(plan_module().exit_tests(sys.modules[__name__], pl, project))
             moved_phases = archive_phases(project, pl)
-            live_tasks = {tid for ph in pl.live().values() for tid in ph["tasks"]}
+            live_tasks = {tid for pid, ph in pl.live().items() for tid, t in ph["tasks"].items()
+                          if pid != plan_module().LANE or t.get("status") not in plan_module().FINISHED}   # şeridin biten işleri arşive gider
         now = datetime.now()
+        summarize: set[str] = set()
         out_dir = project.work / "archive"
         events = project.all_events()
         for rec in project.records():
@@ -2158,9 +2216,14 @@ def cmd_archive(project: Project, a) -> int:
                 continue
             row = {"id": rec["id"], "title": rec.get("title"), "status": rec.get("status"), "task": rec.get("task"),
                    "branch": rec.get("branch"), "base": rec.get("base"), "flows": rec.get("flows") or [], "closed": rec.get("updated"),
+                   "risk": rec.get("risk"), "rounds": rec.get("rounds", 0),
                    "events": [e for e in events if e.get("item") == rec["id"]]}
+            m = plan_module().TASK.match(str(rec.get("task") or ""))
+            phase = m.group(1) if m and m.group(1) != plan_module().LANE else None   # fazın işleri bir arada; şerit ve fazsız iş yıla
+            if phase:
+                summarize.add(phase)
             out_dir.mkdir(parents=True, exist_ok=True)
-            with open(out_dir / f"{str(rec.get('updated'))[:4]}.jsonl", "a", encoding="utf-8") as handle:
+            with open(out_dir / f"{phase or str(rec.get('updated'))[:4]}.jsonl", "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
             (project.work / rec["_file"]).unlink()
             moved_work.append(rec["id"])
@@ -2177,6 +2240,11 @@ def cmd_archive(project: Project, a) -> int:
                     handle.write("\n".join(lines) + ("\n" if lines else ""))
                 finally:
                     fcntl.flock(handle, fcntl.LOCK_UN)
+        if pl.ready():   # özet işler arşive geçince kesinleşir (faz advance ile arşivlendiyse işleri burada gelir)
+            index = pl.index()
+            for pid in sorted(summarize):
+                if (index.get(pid) or {}).get("archive"):
+                    phase_summary(project, pl, pid)
     print(f"arşivlenen faz: {', '.join(moved_phases) or '-'}; arşivlenen iş: {len(moved_work)}" + (f" ({moved_work[0]} … {moved_work[-1]})" if moved_work else ""))
     # arşivlenen işin dalı: ana dala girmişse silinir (git branch -d yalnız birleşmişi siler); girmemişse durur, söylenir
     deleted, kept = [], []

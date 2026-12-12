@@ -327,8 +327,12 @@ class Plan(unittest.TestCase):
         self.assertIn("arşivlenen faz: P1; arşivlenen iş: 1", r.out("archive"))
         self.assertIn("(1 görev, archive/P1.yaml)", r.out("plan"))
         self.assertFalse(list((r.root / ".claude" / "work").glob("W-0001-*.yaml")))
-        self.assertIn('"id": "W-0001"', (r.root / ".claude" / "work" / "archive").glob("*.jsonl").__next__().read_text())
+        self.assertIn('"id": "W-0001"', (r.root / ".claude/work/archive/P1.jsonl").read_text())   # fazın işleri bir arada
         self.assertNotIn('"item": "W-0001"', (r.root / ".claude" / "work" / "events.jsonl").read_text())
+        summary = (r.root / ".claude/plan/archive/P1.summary.md").read_text()   # issue #9: iş başına tek satır
+        self.assertIn("| P1-F01 | W-0001 | Kütüphane | commit ", summary)
+        self.assertIn("tur 0, onay: gerekmedi |", summary)
+        self.assertIn("(arşivde)", r.out("show", "W-0001"))
         self.assertIn("P1-F01 build  Kütüphane", r.out("plan", "show", "P1-F01"))
         self.assertIn("arşivde", r.nightshift("claim", "W-0001", ok=False).stderr)
         r.out("plan", "phase", "P2", "--title", "Sonraki", "--activate")
@@ -923,7 +927,7 @@ class AutonomousPlan(unittest.TestCase):
         self.assertIn("karar bekliyor; faz arşivlenmedi", res.stderr)
         self.assertIn("B2", res.stdout)                                           # kalite maddesi gösterilir, tutmaz
         self.assertEqual(r.nightshift("archive", ok=False).returncode, 3)         # archive aynı kapıdan geçer
-        self.assertNotEqual(r.nightshift("plan", "triage", "B1", "plan", "--why", "x", ok=False).returncode, 0)   # görev ister
+        self.assertIn("envanterde", r.nightshift("plan", "triage", "B1", "plan", "--why", "x", ok=False).stderr)   # infra/db yok: yeni paket bakım görevi olmaz
         r.out("plan", "triage", "B1", "defer", "--why", "sonraki fazda ayrı rol")
         r.out("plan", "triage", "B2", "drop", "--why", "gerek yok")
         r.out("plan", "phase", "P2", "--title", "Rol")
@@ -943,6 +947,45 @@ class AutonomousPlan(unittest.TestCase):
         r.out("take", "P2-I02")
         self.assertIn("yeniden açıldı", r.out("flag", "W-0003", "lib/text/", "kısaltma", "--backlog", "--topic", "abbrev", "--severity", "data"))
         self.assertIn("data     lib/text  abbrev  2 iş (W-0002, W-0003)  open — kısaltma", r.out("plan", "backlog"))   # önem yükseldi, yeniden açıldı
+
+    def test_maintenance_lane_runs_outside_phases(self):
+        """issue #9: bakım şeridi (M) faz dışı küçük düzeltme taşır; görev tek tek onaylanır, faz geçişini tutmaz,
+        next onu faz görevlerinden sonra gösterir; triyajın plan kararı --task'sız şeritte görev açar."""
+        r = Repo()
+        stub_tests(r)
+        r.out("plan", "init")
+        r.commit("plan")
+        self.assertNotEqual(r.nightshift("plan", "phase", "M", "--title", "x", ok=False).returncode, 0)
+        r.out("plan", "phase", "P1", "--title", "Depo", "--activate")
+        r.out("plan", "add", "P1", "--title", "Depo", "--touch", "infra/store")
+        self.assertIn("M-I01", r.out("plan", "add", "M", "--kind", "fix", "--title", "Kayıt düzeltmesi", "--touch", "infra/fetcher"))
+        self.assertIn("M-I01    proposed", r.out("plan", "tasks"))
+        self.assertNotIn("M-I01", ready(r))                                          # onaysız başlamaz
+        self.assertNotEqual(r.nightshift("plan", "approve", "M", "--why", "x", ok=False).returncode, 0)
+        r.out("plan", "approve", "M-I01", "--why", "evet")
+        self.assertEqual(ready(r), ["M-I01", "P1-I01"])
+        nxt = r.out("next")
+        self.assertLess(nxt.index("P1-I01"), nxt.index("M-I01"))                     # faz görevi önce
+        self.assertIn("M    şerit    Bakım şeridi: 1 açık", r.out("plan"))
+        r.out("take", "P1-I01")
+        r.out("take", "M-I01")
+        change(r, "W-0001", "src/app/infra/store/client.py")
+        r.out("close", "W-0001", "--merge")
+        self.assertIn("P1   done", r.out("plan"))                                        # açık şerit görevi fazı tutmaz
+        r.out("plan", "phase", "P2", "--title", "Sonraki")
+        r.out("plan", "add", "P2", "--title", "Çekici", "--touch", "infra/fetcher")
+        r.out("plan", "approve", "P2", "--why", "evet")
+        self.assertIn("P2 active", r.out("plan", "advance"))
+        change(r, "W-0002", "src/app/infra/fetcher/client.py")
+        r.out("close", "W-0002", "--merge")
+        self.assertIn("M    şerit    Bakım şeridi: 0 açık, 1 bitmiş", r.out("plan"))
+        r.out("flag", "W-0002", "infra/objects", "nesne adı doğrulanmıyor", "--backlog", "--topic", "object-name", "--severity", "quality")
+        out = r.out("plan", "triage", "B1", "plan", "--why", "bakımda düzelt")
+        self.assertIn("M-I02", out)
+        self.assertIn("M-I02    todo     fix", r.out("plan", "tasks"))                 # triyaj kullanıcının kararı: onaylı açılır
+        self.assertIn("planned → M-I02", r.out("plan", "backlog", "--all"))
+        r.out("archive")
+        self.assertIn("M-I02", r.out("plan"))                                         # şerit arşivlenmez
 
     def test_environment_gate_brings_the_system_up_and_always_down(self):
         """tests.env: faz çıkışında servisler kalkar, göçler koşar, testler o ortama karşı koşar, ortam her durumda kapanır."""

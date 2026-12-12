@@ -1,5 +1,15 @@
 # Değişiklik günlüğü
 
+## 1.14.0
+
+Bakım şeridi ve faz arşivi: fazsız küçük düzeltme planın içinde, biten fazın işleri tek satırlık özetle ([#9](https://github.com/Arslanex/nightshift/issues/9)).
+
+- Bakım şeridi `M`: `nightshift plan add M ...` ile açılan kalıcı, fazsız şerit (`.claude/plan/M.yaml`, durum `lane`, görev `M-I01`). Görev `proposed` başlar, tek tek onaylanır (`plan approve M-I01`); faz bitişini, `plan advance`'i ve `archive`'i tutmaz, kendisi arşivlenmez. `nightshift next` şerit görevlerini faz görevlerinden sonra verir; katman, paket ve dosya çakışması kuralları aynıdır.
+- `plan triage <B> plan` `--task` olmadan maddenin paketine şeritte `fix` görevi açar (`todo`: karar kullanıcının onayıdır). Envanterde olmayan paket şeride girmez.
+- Faz arşivi: faz görevinin işi `.claude/work/archive/<faz>.jsonl`'a gider (şerit ve plansız iş yıl dosyasına); arşivlenen faz için `.claude/plan/archive/<faz>.summary.md` yazılır: görev başına iş, commit, risk, inceleme hükmü, tur, onay nedeni. Arşiv satırı artık risk ve tur taşır.
+- `nightshift show` arşivlenmiş işi arşiv satırından gösterir.
+- Yapılmayanlar: şerit için ayrı plan onayı ya da süre sınırı; eski yıl dosyalarındaki işlerin faz dosyalarına taşınması; özetin `digest`'e girmesi.
+
 ## 1.13.0
 
 Dış kaynak kaydı: projenin dışarıda kimle konuştuğu tek yerde ve kodla karşılaştırılarak ([#15](https://github.com/Arslanex/nightshift/issues/15)).

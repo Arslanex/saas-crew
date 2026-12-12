@@ -11,7 +11,8 @@ Bu belge fazlı planı yöneten `nightshift plan` alt komutlarını anlatır: pl
 | `.claude/plan/index.yaml` | Faz listesi ve durumları |
 | `.claude/plan/P1.yaml` | Bir fazın hedefi, çıkış akışları, onayı ve görevleri |
 | `.claude/plan/backlog.yaml` | Birikim: fazsız bulgular, paket + konu başına tek madde (`nightshift flag --backlog`) |
-| `.claude/plan/archive/` | Biten fazlar |
+| `.claude/plan/M.yaml` | Bakım şeridi: faz dışı küçük düzeltmeler (ilk görevle açılır) |
+| `.claude/plan/archive/` | Biten fazlar ve özetleri (`P1.summary.md`: iş başına tek satır) |
 
 Görev kimliği `P1-F01` biçimindedir: faz, katman kodu, sıra. Kod harfleri standardın `core.yaml` dosyasındaki `plan.codes` tablosundan gelir: `L` lib, `I` infra, `F` features, `E` interface, `W` worker, `B` bootstrap, `C` core ve config; `U` yan uygulama (`side/<alan>`); `X` karışık katmanlar. Bu tablo backend içindir; önyüz projesinde `core.yaml` `shared: S, widgets: U, templates: T, pages: G, app: A` verir.
 
@@ -20,6 +21,8 @@ Görev türleri: `build` (yeni kod), `test` (yalnız test), `fix` (hata düzeltm
 Görev durumları: `todo`, `taken` (işe çevrildi), `waiting` (`nightshift flag` ile başka görevi bekliyor), `blocked`, `done`, `failed`, `dropped`, `proposed` (onay bekliyor).
 
 Faz durumları: `planned`, `active`, `done`. Aynı anda tek faz aktif olur. Faz, bütün görevleri bitince ve her `exit` akışı biten bir görevin akışlarında geçince `done` olur.
+
+**Bakım şeridi (`M`).** Faza girmeyen küçük düzeltmeler için kalıcı şerittir; faz değildir, durumu hep `lane`. İlk `nightshift plan add M ...` ile açılır; görev kimliği `M-I01` biçimindedir. Şerit görevi `proposed` başlar ve tek tek onaylanır (`nightshift plan approve M-I01`); şeridin toplu plan onayı yoktur. Şerit fazın bitişini, `plan advance`'i ve `archive`'i tutmaz, kendisi arşivlenmez; biten görevlerinin işleri `nightshift archive` ile arşive gider. `nightshift next` şerit görevlerini faz görevlerinden sonra sıralar; katman sırası, paket ve dosya çakışması kuralları aynıdır. Yeni paket açan iş şeride girmez: o mimari karardır, bir faza `arch` görevi olarak eklenir.
 
 Katman sırası: bir fazda alt katman bitmeden üst katman görevi başlamaz (`core`/`config` < `lib`/`infra` < `features` < `interface`/`worker`/`bootstrap`). Yan uygulama görevleri (`side/...`) bu sıraya girmez; sırası yalnız `--after` ile verilir.
 
@@ -52,6 +55,7 @@ P1   active   Kimlik — Kişi kayıt olur, girer ve çıkar
      done 1, proposed 1, todo 1, waiting 1
 P2   planned  Parola sıfırlama — Kişi unuttuğu parolayı yeniler
      görev yok
+M    şerit    Bakım şeridi: 1 açık, 2 bitmiş (M-I03)
 ```
 
 **Çıkış kodları.** 0. **İlgili.** [nightshift plan tasks](#nightshift-plan-tasks), [../execution/overnight.md](../execution/overnight.md).
@@ -206,7 +210,7 @@ nightshift: geçersiz faz kimliği: X (P1, P2 ...)
 **Söz dizimi.**
 
 ```bash
-nightshift plan add <P1> --title "<başlık>" --touch <katman/paket> [--touch ...] [--kind build|test|fix|arch] [--flow <akış[#dal]> ...] [--after <görev> ...]
+nightshift plan add <P1|M> --title "<başlık>" --touch <katman/paket> [--touch ...] [--kind build|test|fix|arch] [--flow <akış[#dal]> ...] [--after <görev> ...]
 ```
 
 **Örnek.**
@@ -214,6 +218,9 @@ nightshift plan add <P1> --title "<başlık>" --touch <katman/paket> [--touch ..
 ```text
 $ nightshift plan add P1 --kind build --title "Parola özeti kütüphanesi" --touch lib/passwords
 P1-L01   todo     build lib/passwords              Parola özeti kütüphanesi
+
+$ nightshift plan add M --kind fix --title "Kayıt satırı kesilmiyor" --touch infra/store
+M-I01    proposed fix   infra/store                Kayıt satırı kesilmiyor
 
 $ nightshift plan add P2 --title x
 nightshift: en az bir --touch (katman/paket) gerekli
@@ -363,7 +370,7 @@ B2   quality  lib/text  abbrev  1 iş  open — kısaltma ortak olabilir
 
 **Ne yapar.** Birikim maddesine kullanıcının kararını yazar; gerekçe maddeye ve olay günlüğüne girer.
 
-- `plan`: maddeyi onu karşılayacak, henüz yapılmamış göreve bağlar (`--task`; görevi önce `nightshift plan add` ile aç; onaylı faza eklenen görev `nightshift plan approve` ister). Görev düşürülürse madde yeniden karar bekler.
+- `plan`: maddeyi onu karşılayacak, henüz yapılmamış göreve bağlar (`--task`; görevi önce `nightshift plan add` ile aç; onaylı faza eklenen görev `nightshift plan approve` ister). `--task` verilmezse bakım şeridinde maddenin paketine `fix` görevi açılır, `todo` başlar (karar kullanıcının onayıdır). Hedef paket envanterde yoksa ya da paket değilse görev açılmaz (çıkış 2): yeni paket bir faza `arch` görevi olarak eklenir. Görev düşürülürse madde yeniden karar bekler.
 - `defer`: şimdiki fazın sonrasına erteler; o fazın kapanışı geçer, sonraki faz kapanışı yeniden sorar.
 - `drop`: bırakır.
 
@@ -376,7 +383,7 @@ Kararlı madde yeniden bulunursa tekrar sayısı artar. Yeni not daha ağır ön
 **Söz dizimi.**
 
 ```bash
-nightshift plan triage <B..> plan --task <görev> --why "<kullanıcının sözü>"
+nightshift plan triage <B..> plan [--task <görev>] --why "<kullanıcının sözü>"
 nightshift plan triage <B..> defer --why "<kullanıcının sözü>"
 nightshift plan triage <B..> drop --why "<kullanıcının sözü>"
 ```
@@ -388,9 +395,13 @@ $ nightshift plan add P2 --kind build --title "Göç rolü ve kayıt süzgeci" -
 P2-I03
 $ nightshift plan triage B1 plan --task P2-I03 --why "P2'de düzeltilsin"
 B1   security infra/db  sql-params-in-logs  2 iş (W-0003, W-0007)  planned → P2-I03 — SQL parametreleri kayda yazılıyor
+
+$ nightshift plan triage B4 plan --why "bakımda düzelt"
+M-I02    todo     fix   infra/store                Nesne adı doğrulanmıyor
+B4   quality  infra/store  object-name  1 iş  planned → M-I02 — Nesne adı doğrulanmıyor
 ```
 
-**Çıkış kodları.** 0 · 1 madde ya da görev yok, görev bitmiş ya da arşivde · 2 `plan` kararında `--task` yok. **İlgili.** [nightshift plan advance](#nightshift-plan-advance).
+**Çıkış kodları.** 0 · 1 madde ya da görev yok, görev bitmiş ya da arşivde · 2 `--task`'sız `plan` kararında hedef paket değil ya da envanterde yok. **İlgili.** [nightshift plan advance](#nightshift-plan-advance).
 
 ### nightshift plan accept-skip
 

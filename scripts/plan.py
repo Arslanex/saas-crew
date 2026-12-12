@@ -6,7 +6,8 @@ Dosyalar:
   .claude/plan/index.yaml     fazlar, her biri tek satır
   .claude/plan/P<n>.yaml      faz: başlık, amaç, çıkış akışları, görevler (her görev tek satır)
   .claude/plan/backlog.yaml   birikim: fazsız bulgular, paket + konu başına tek madde (nightshift flag --backlog)
-  .claude/plan/archive/       biten fazlar
+  .claude/plan/M.yaml         bakım şeridi: faz dışı küçük düzeltmeler (görev başına onay; faz geçişini tutmaz)
+  .claude/plan/archive/       biten fazlar ve özetleri (P<n>.summary.md)
 Görev durumunu (status, work, on) yalnız nightshift yazar; asıl kaynak iş kaydıdır (W-xxxx).
 """
 from __future__ import annotations
@@ -18,7 +19,8 @@ import re
 from pathlib import Path
 
 PHASE = re.compile(r"^P(\d+)$")
-TASK = re.compile(r"^(P\d+)-([A-Z])(\d+)$")
+LANE = "M"            # bakım şeridi (issue #9): kalıcı, faz değil; durumu hep "lane"
+TASK = re.compile(r"^(P\d+|M)-([A-Z])(\d+)$")
 KINDS = ("build", "test", "fix", "arch")
 FINISHED = {"done", "dropped"}
 HELD = {"taken", "blocked", "waiting"}          # paketi tutan görev durumları
@@ -89,7 +91,7 @@ def approval(ph: dict) -> dict:
 
 def phase_no(pid: str) -> int:
     m = PHASE.match(pid)
-    return int(m.group(1)) if m else 0
+    return int(m.group(1)) if m else (10 ** 6 if pid == LANE else 0)   # şerit bütün fazlardan sonra gelir
 
 
 def flow_id(f: str) -> str:
@@ -394,6 +396,9 @@ class Plan:
             raise self.c.Refuse(f"mimari bildirimi okunamadı, görev eklenmedi: {bad}")
         for p in touches:
             self.validate_touch(p)
+        if pid == LANE:
+            self.ensure_lane()
+            status = status or "proposed"   # şerit görevi tek tek onaylanır (nightshift plan approve M-..)
         ph = self.load(pid)
         if self.index()[pid].get("archive"):
             raise self.c.Refuse(f"{pid} arşivde; görev eklenemez")
@@ -407,6 +412,15 @@ class Plan:
                             "from": frm, "status": status or ("proposed" if kind == "arch" else "todo")}
         self.save(pid, ph)
         return tid
+
+    def ensure_lane(self) -> None:
+        """Bakım şeridini ilk görevde açar: faz dışı küçük düzeltmeler; faz geçişini ve çıkışını etkilemez."""
+        index = self.index()
+        if LANE in index:
+            return
+        index[LANE] = {"title": "Bakım şeridi", "status": "lane"}
+        self.write_index(index)
+        self.save(LANE, {"title": "Bakım şeridi", "goal": "faz dışı küçük düzeltmeler", "exit": [], "status": "lane", "tasks": {}})
 
     def edit(self, tid: str, title: str | None, flows: list[str], after: list[str],
              touches: list[str] | None = None, drop_flows: list[str] | None = None,
@@ -708,7 +722,7 @@ class Plan:
         held: list[tuple[str, list[str], list[str]]] = []  # (görev, dosyalar, ortak dosyalar): aynı turda çakışmasın
         for ph in phases.values():
             held += [(tid, *self.task_files(t, tid)) for tid, t in ph["tasks"].items() if t.get("status") in HELD]
-        for pid, ph in phases.items():
+        for pid, ph in sorted(phases.items(), key=lambda kv: kv[0] == LANE):   # şerit faz görevlerinden sonra
             if only and pid != only:
                 continue
             for tid, t in ph["tasks"].items():
@@ -722,7 +736,7 @@ class Plan:
                     out["running"].append((tid, t, [f"{st}" + (f" {t['work']}" if t.get("work") else "") + (f" → {t['on']}" if t.get("on") else "")]))
                 elif st == "proposed":
                     out["proposed"].append((tid, t, [f"onay bekliyor (from {t['from']})" if t.get("from") else "onay bekliyor"]))
-            if ph.get("status") != "active":
+            if ph.get("status") not in ("active", "lane"):
                 continue
             todo = sorted(((tid, t) for tid, t in ph["tasks"].items() if t.get("status") in ("todo", "failed")),
                           key=lambda x: (self.tiers(x[1])[0], x[0]))
@@ -758,6 +772,11 @@ class Plan:
                 continue
             ph = self.load(pid)
             tasks = ph["tasks"]
+            if pid == LANE:
+                open_ = [tid for tid, t in tasks.items() if t.get("status") not in FINISHED]
+                lines.append(f"{pid:4} şerit    {ph.get('title', '')}: {len(open_)} açık, {len(tasks) - len(open_)} bitmiş"
+                             + (f" ({', '.join(open_[:6])}{', …' if len(open_) > 6 else ''})" if open_ else ""))
+                continue
             lines.append(f"{pid:4} {ph.get('status', 'planned'):8} {ph.get('title', '')}" + (f" — {ph['goal']}" if ph.get("goal") else ""))
             if not tasks:
                 lines.append("     görev yok")
@@ -786,7 +805,7 @@ class Plan:
         _, _, pc = self.std()
         codes = pc.get("codes") or {}
         index = self.index()
-        pids = [phase] if phase else [p for p, r in index.items() if r.get("status") == "active" and not r.get("archive")]
+        pids = [phase] if phase else [p for p, r in index.items() if r.get("status") in ("active", "lane") and not r.get("archive")]
         statuses = set(status.split(",")) if status else None
         out = []
         for pid in pids:
@@ -989,7 +1008,7 @@ class Plan:
             if only and pid != only:
                 continue
             tasks = ph["tasks"]
-            live = {tid: t for tid, t in tasks.items() if t.get("status") != "dropped"}
+            live = {tid: t for tid, t in tasks.items() if t.get("status") not in (FINISHED if pid == LANE else {"dropped"})}
             if len(live) > MAX_TASKS:
                 warnings.append(f"{pid}: {len(live)} görev (> {MAX_TASKS}): fazı böl")
             # paketi açan arch görevi bu fazda ya da önceki (önceden planlanmış) bir fazda olabilir
@@ -1074,7 +1093,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--exit", action="append", help="fazın bitiş akışının kimliği, ör. teams.teams.create (yinelenebilir; düz cümle --goal'a)")
     s.add_argument("--activate", action="store_true")
     s = sub.add_parser("add", help="göreve ekle (ana oturum); kimliği yazar")
-    s.add_argument("phase")
+    s.add_argument("phase", help="faz (P1 ...) ya da M: bakım şeridi (faz dışı küçük düzeltme; görev tek tek onaylanır)")
     s.add_argument("--kind", choices=KINDS, default="build")
     s.add_argument("--title", required=True)
     s.add_argument("--touch", action="append", default=[], help="katman/paket (yinelenebilir); kaynak kökü dışındaki uygulama ya da dağıtım için side/<alan>, ör. side/frontend, side/deploy")
@@ -1101,7 +1120,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("triage", help="birikim maddesine kullanıcının kararı: plan (görevle), defer (sonraki faza), drop (ana oturum)")
     s.add_argument("item", help="B<n>")
     s.add_argument("decision", choices=("plan", "defer", "drop"))
-    s.add_argument("--task", help="plan kararında maddeyi karşılayan görev (önce nightshift plan add)")
+    s.add_argument("--task", help="plan kararında maddeyi karşılayan görev; verilmezse bakım şeridinde (M) düzeltme görevi açılır")
     s.add_argument("--why", required=True)
     s = sub.add_parser("drop", help="görevi düşür")
     s.add_argument("task")
@@ -1157,6 +1176,8 @@ def main(c, project, argv: list[str], who: str, arch_root: Path | None = None) -
         return 1 if errors else 0
     with project.mutex():
         if a.cmd == "phase":
+            if a.id == LANE:
+                raise c.Refuse("M bakım şeridi, faz değil: ilk görevle kendiliğinden açılır (nightshift plan add M ...)", 2)
             if not PHASE.match(a.id):
                 raise c.Refuse(f"geçersiz faz kimliği: {a.id} (P1, P2 ...)", 2)
             index = pl.index()
@@ -1177,7 +1198,7 @@ def main(c, project, argv: list[str], who: str, arch_root: Path | None = None) -
                                    "Düz cümleyle çıkış ölçütü --goal'a yazılır; akış dosyası yazılınca kimliği --exit ile ekle", 2)
                 ph["exit"] = list(dict.fromkeys([*(ph.get("exit") or []), *a.exit]))
             if a.activate:
-                open_ = [p for p, r in index.items() if p != a.id and not r.get("archive") and r.get("status") != "planned"]
+                open_ = [p for p, r in index.items() if p not in (a.id, LANE) and not r.get("archive") and r.get("status") != "planned"]
                 if open_:
                     raise c.Refuse(f"{', '.join(open_)} arşivlenmedi; faz sırayla ilerler: çıkış ölçütünü doğrula, dalları birleştir, "
                                    f"nightshift archive çalıştır (vazgeçilen fazın görevlerini önce nightshift plan drop ile düşür)")
@@ -1202,6 +1223,8 @@ def main(c, project, argv: list[str], who: str, arch_root: Path | None = None) -
             for n in notes:
                 print(f"  not: {n}")
             return 0
+        if a.cmd == "approve" and a.task == LANE:
+            raise c.Refuse("bakım şeridinin plan onayı yok: görevleri tek tek onaylanır (nightshift plan approve M-..)", 2)
         if a.cmd == "approve" and PHASE.match(a.task):
             ph, risky, warnings = pl.approve_phase(a.task, a.why, who)
             project.event(who, a.task, "plan", why=f"plan onaylandı: {a.why}", data={"kind": "plan_approved", "tasks": ph["approved"]["tasks"]})
@@ -1268,9 +1291,21 @@ def cmd_triage(c, pl: Plan, project, who: str, a) -> int:
     it.pop("task", None)
     it.pop("deferred", None)
     if a.decision == "plan":
-        if not a.task:
-            raise c.Refuse("plan kararı maddeyi karşılayan görevi ister: önce nightshift plan add <faz> ..., sonra --task <görev>", 2)
         pl.require()
+        if not a.task:   # varsayılan: bakım şeridinde düzeltme görevi; triyaj kullanıcının kararıdır, görev onaylı açılır
+            target = str(it.get("target") or "")
+            touch = target if "/" in target else f"features/{flow_id(target).split('.')[0]}" if "." in target else ""
+            if not touch:
+                raise c.Refuse(f"{a.item} hedefi paket değil ({target or '?'}): görevi elle aç (nightshift plan add <faz|M> ...), sonra --task", 2)
+            _, cfg, _ = pl.std()
+            layer, _, name = touch.partition("/")
+            inv = cfg.inventory.get(layer) if cfg is not None else None
+            if inv is not None and name and name not in inv:   # yeni paket mimari karardır: bakım düzeltmesi açmaz
+                raise c.Refuse(f"{touch} envanterde yok: yeni paket bakım düzeltmesi değil; görevi elle aç "
+                               f"(nightshift plan add <faz> --kind arch ...), sonra --task", 2)
+            a.task = pl.add(LANE, "fix", str(it.get("title") or it.get("topic") or a.item), [touch], [], [], frm=a.item, status="todo")
+            project.event(who, a.task, "plan", why=f"bakım görevi ({a.item}): {a.why}")
+            print(pl.task_line(a.task, pl.find(a.task)[2]))
         pid, _, t = pl.find(a.task)
         if t.get("status") in FINISHED or pl.index()[pid].get("archive"):
             raise c.Refuse(f"{a.task} {t.get('status')}: madde ancak yapılacak göreve bağlanır (nightshift plan add)")
@@ -1580,7 +1615,7 @@ def backlog_line(it: dict) -> str:
 
 def current_phases(pl: Plan) -> list[str]:
     """Kapanışı yaklaşan fazlar: arşivlenmemiş, planlı olmayan (etkin ya da bitmiş)."""
-    return [pid for pid, r in pl.index().items() if not r.get("archive") and r.get("status") != "planned"] if pl.ready() else []
+    return [pid for pid, r in pl.index().items() if pid != LANE and not r.get("archive") and r.get("status") != "planned"] if pl.ready() else []
 
 
 def backlog_gate(c, pl: Plan, exiting: list[str]) -> None:
@@ -1602,7 +1637,7 @@ def backlog_gate(c, pl: Plan, exiting: list[str]) -> None:
 def flag_target(c, pl: Plan, pid: str, ph: dict, src: str, target: str, why: str) -> tuple[str, bool]:
     """Bayrağın hedefini fazda bir göreve bağlar ya da önerilmiş görev açar. (görev, yeni mi)"""
     _, cfg, _ = pl.std()
-    if re.fullmatch(r"P\d+-[A-Z]\d+", target):   # bekleyeceği görev adıyla (aynı paketteki birden çok görevden biri)
+    if TASK.match(target):   # bekleyeceği görev adıyla (aynı paketteki birden çok görevden biri)
         _, _, u = pl.find(target)
         if target == src or u.get("status") in FINISHED:
             raise c.Refuse(f"{target} beklenemez (durum {u.get('status')})")

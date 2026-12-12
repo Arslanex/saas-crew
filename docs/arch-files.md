@@ -344,7 +344,8 @@ Başlıklar sabittir (Türkçe, bir sayfayı geçmez): `Ürün` · `Kim için, h
 ├── index.yaml     faz başına tek satır
 ├── P1.yaml        bir fazın amacı, çıkış akışları, görev başına tek satır
 ├── backlog.yaml   birikim: fazsız bulgular, paket + konu başına tek madde (nightshift flag --backlog)
-└── archive/       biten fazlar
+├── M.yaml         bakım şeridi: faz dışı küçük düzeltmeler (görev başına onay; faz geçişini tutmaz)
+└── archive/       biten fazlar ve özetleri (P<n>.summary.md: iş başına tek satır)
 ```
 
 **Kim yazar:** `nightshift plan init|phase|add|approve|drop|advance|accept-skip|triage` ana oturumun komutlarıdır; görev satırlarındaki `status`, `work`, `on` alanlarını yalnız nightshift yazar (`take` → taken, `close` → done…). Writer ajan yalnız `nightshift flag` ile öneri açabilir; reviewer da yalnız `nightshift flag <iş> <hedef> "<neden>" --backlog` ile birikime yazabilir (tester bayrak açmaz).
@@ -391,7 +392,7 @@ Görev kimliği `P<faz>-<katman kodu><sıra>`'dır (`P1-F01`: faz 1, feature kat
 ├── W-0001-mediaout-sadelestir.yaml    iş kaydı (id + başlıktan türeyen ad)
 ├── events.jsonl                       olay günlüğü (her satır bir olay)
 ├── locks/                             işin tuttuğu kaynak kilitleri
-└── archive/<yıl>.jsonl                kapanan işlerin olayları (nightshift archive)
+└── archive/<faz|yıl>.jsonl            kapanan işlerin olayları (nightshift archive; faz görevinin işi faz dosyasına)
 ```
 
 **Kim yazar:** yalnız `nightshift` komutları (`open`, `claim`, `report`, `approve`, `close`…); ajanlar `nightshift report`, `nightshift beat`, `nightshift block` gibi komutlarla dolaylı yazar. Bash ya da Edit ile elle yazmak koruma tarafından engellenir.
