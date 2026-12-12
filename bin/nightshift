@@ -1450,16 +1450,18 @@ def show_for(project: Project, rec: dict, role: str) -> None:
 
 def cmd_show(project: Project, a) -> int:
     """Tek işin özeti (salt okuma): durum, risk, base, worktree, dosyalar, akışlar, kapı komutları, son raporlar."""
-    row = next((r for r in project.archived_rows() if r["id"] == a.id), None) if ID.match(a.id) and \
-        not any(r.get("id") == a.id for r in project.records()) else None
-    if row is not None:   # arşivlenmiş iş: kayıt satırı ve olayları (salt okuma)
-        print(f"{row['id']} [{row.get('status')}] {row.get('title')}  (arşivde)")
+    try:
+        rec = project.record(a.id)
+    except Refuse:
+        row = next((r for r in project.archived_rows() if r["id"] == a.id), None)
+        if row is None:
+            raise
+        print(f"{row['id']} [{row.get('status')}] {row.get('title')}  (arşivde)")   # arşiv satırı ve olayları (salt okuma)
         print("  " + work_summary(row, row.get("events") or []))
         print(f"  base {row.get('base')}  dal {row.get('branch')}  kapandı {row.get('closed')}")
         for f in row.get("flows") or []:
             print(f"    akış {f}")
         return 0
-    rec = project.record(a.id)
     if getattr(a, "role", None):
         show_for(project, rec, a.role)
         return 0
@@ -1817,9 +1819,11 @@ def merge_branches(wt: Path, branches: list[str]) -> list[str]:
 
 def dependency_branches(pl, skip: str) -> list[str]:
     rows = []
+    lane = plan_module().LANE + "-"   # şeridin arşivlenmiş işi artık dal getirmez (şerit hiç kapanmaz)
+    open_ids = {r.get("id") for r in pl.project.records()}
     for ph in pl.live().values():
         for tid, t in ph["tasks"].items():
-            if tid != skip and t.get("status") == "done" and t.get("work"):
+            if tid != skip and t.get("status") == "done" and t.get("work") and (not tid.startswith(lane) or t["work"] in open_ids):
                 rows += [(pl.tiers(t)[0], tid, f"{pre}/{t['work']}") for pre in BRANCH_PREFIXES]
     return [b for _, _, b in sorted(rows)]
 
@@ -1865,7 +1869,8 @@ def cmd_next(project: Project, a) -> int:
                 print(f"  {pl.task_line(tid, t)}" if key == "ready" else f"  {tid:8} {'; '.join(why)}")
     if not any(res.values()):
         print("dağıtılacak görev yok")
-    if not res["ready"] and not res["running"] and not res["resume"]:
+    lane = plan_module().LANE + "-"   # şerit görevi faz geçişini tutmaz
+    if not any(not tid.startswith(lane) for key in ("ready", "running", "resume") for tid, _, _ in res[key]):
         index = pl.index()
         active = [p for p, r in index.items() if not r.get("archive") and r.get("status") == "active"]
         ended = [p for p, r in index.items() if not r.get("archive") and r.get("status") == "done"]
@@ -2120,34 +2125,32 @@ def work_summary(rec: dict, events: list[dict]) -> str:
     verdict = ((review or {}).get("data") or {}).get("verdict")
     plan_ok = ((closed[-1] if closed else {}).get("data") or {}).get("approval")
     why = approved[-1].get("why") if approved else plan_ok or "gerekmedi"
-    return (f"commit {str(commit or '?')[:10]}, risk {rec.get('risk') or '?'}, hüküm {verdict or '-'}, "
-            f"tur {rec.get('rounds', '?')}, onay: {' '.join(str(why).split())}")
+    reviews = sum(1 for e in events if e.get("event") == "report" and (e.get("data") or {}).get("role") == "reviewer")
+    if rec.get("status") != "done":
+        why = "-"
+    return (f"{rec.get('status') or '?'}, commit {str(commit or '?')[:10]}, risk {rec.get('risk') or '?'}, hüküm {verdict or '-'}, "
+            f"inceleme {reviews}, onay: {' '.join(str(why).split())}")
 
 
 def phase_summary(project: Project, pl, pid: str) -> None:
     """Arşivlenen fazın özeti (.claude/plan/archive/<faz>.summary.md, git'te): iş başına tek satır."""
     ph = pl.load(pid)
-    live = {r.get("id"): (r, project.all_events(r.get("id"))) for r in project.records()}
-    gone = {r["id"]: (r, r.get("events") or []) for r in project.archived_rows()}
+    events = project.all_events()
+    works = [(r, [e for e in events if e.get("item") == r.get("id")]) for r in project.records()]
+    works += [(r, r.get("events") or []) for r in project.archived_rows()]
     ap = plan_module().approval(ph)
-    lines = [f"# {pid} — {ph.get('title') or ''}", ""]
-    if ph.get("goal"):
-        lines.append(f"Amaç: {ph['goal']}")
-    if ph.get("exit"):
-        lines.append(f"Çıkış akışları: {', '.join(ph['exit'])}")
-    if ap:
-        lines.append(f"Plan onayı: {' '.join(str(ap.get('why') or '').split())} ({ap.get('by') or '?'}, {ap.get('at') or '?'})")
-    lines += ["", "| görev | iş | başlık | özet |", "|---|---|---|---|"]
     cell = lambda x: " ".join(str(x or "").split()).replace("|", "/")
-    for tid, t in ph["tasks"].items():
-        rec, events = live.get(t.get("work")) or gone.get(t.get("work")) or ({}, [])
-        if t.get("status") == "dropped":
-            text = f"düşürüldü: {t.get('note') or '-'}"
-        elif not rec:
-            text = t.get("status") or "?"
-        else:
-            text = work_summary(rec, events)
-        lines.append(f"| {tid} | {t.get('work') or '-'} | {cell(t.get('title'))} | {cell(text)} |")
+    lines = [f"# {pid} — {ph.get('title') or ''}", ""]
+    if ap:
+        lines += [f"Plan onayı: {cell(ap.get('why'))} ({ap.get('by') or '?'}, {ap.get('at') or '?'})", ""]
+    lines += ["| görev | iş | başlık | özet |", "|---|---|---|---|"]
+    for tid, t in ph["tasks"].items():   # görevin her işi (iptal edilip yeniden alınan dahil) ayrı satır
+        mine = sorted((w for w in works if w[0].get("task") == tid), key=lambda w: w[0].get("id"))
+        for rec, evs in mine:
+            lines.append(f"| {tid} | {rec.get('id')} | {cell(t.get('title'))} | {cell(work_summary(rec, evs))} |")
+        if not mine:
+            text = f"düşürüldü: {t.get('note') or '-'}" if t.get("status") == "dropped" else t.get("status") or "?"
+            lines.append(f"| {tid} | - | {cell(t.get('title'))} | {cell(text)} |")
     plan_module().write_atomic(pl.dir / "archive" / f"{pid}.summary.md", "\n".join(lines) + "\n")
 
 
@@ -2166,7 +2169,7 @@ def archive_phases(project: Project, pl) -> list[str]:
         index[pid] = {"title": ph.get("title"), "status": "done", "tasks": len(ph["tasks"]), "archive": rel}
         moved.append(pid)
     pl.write_index(index)
-    for pid in moved:
+    for pid in moved:   # advance yolunda işler henüz canlı: özet onlardan yazılır, archive işleri taşıyınca yeniler
         phase_summary(project, pl, pid)
     return moved
 

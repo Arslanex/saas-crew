@@ -246,7 +246,12 @@ class Plan:
         pid, ph, t = self.find(tid)
         top = self.tiers(t)[1]
         out: dict[str, str] = {}
-        for oid, o in ph["tasks"].items():
+        pool = dict(ph["tasks"])
+        if pid == LANE:   # şerit işi borcunu etkin fazın uç görevine bırakabilir
+            for qid, q in self.live().items():
+                if qid != LANE and q.get("status") == "active":
+                    pool.update(q["tasks"])
+        for oid, o in pool.items():
             if oid == tid or o.get("status") in FINISHED:
                 continue
             for f in o.get("flows") or []:
@@ -397,6 +402,10 @@ class Plan:
         for p in touches:
             self.validate_touch(p)
         if pid == LANE:
+            self.lane_fits(kind, touches)
+            for a in after:
+                if self.status_of(a) is None:
+                    raise self.c.Refuse(f"after: görev yok: {a}", 2)
             self.ensure_lane()
             status = status or "proposed"   # şerit görevi tek tek onaylanır (nightshift plan approve M-..)
         ph = self.load(pid)
@@ -413,14 +422,25 @@ class Plan:
         self.save(pid, ph)
         return tid
 
+    def lane_fits(self, kind: str, touches: list[str]) -> None:
+        """Şerit küçük düzeltme taşır: mimari görev ve envanterde olmayan paket bir fazın arch görevidir."""
+        if kind == "arch":
+            raise self.c.Refuse("mimari görev bakım şeridine girmez: bir faza --kind arch ile ekle", 2)
+        _, cfg, _ = self.std()
+        for p in touches:
+            layer, _, name = p.partition("/")
+            inv = cfg.inventory.get(layer) if cfg is not None else None
+            if inv is not None and name and name not in inv:
+                raise self.c.Refuse(f"{p} envanterde yok: yeni paket bakım düzeltmesi değil; bir faza --kind arch görevi olarak ekle", 2)
+
     def ensure_lane(self) -> None:
-        """Bakım şeridini ilk görevde açar: faz dışı küçük düzeltmeler; faz geçişini ve çıkışını etkilemez."""
+        """Bakım şeridini ilk görevde açar (dosyası silindiyse yeniden): faz dışı küçük düzeltmeler; faz geçişini tutmaz."""
         index = self.index()
-        if LANE in index:
+        if LANE in index and (self.dir / f"{LANE}.yaml").exists():
             return
-        index[LANE] = {"title": "Bakım şeridi", "status": "lane"}
-        self.write_index(index)
         self.save(LANE, {"title": "Bakım şeridi", "goal": "faz dışı küçük düzeltmeler", "exit": [], "status": "lane", "tasks": {}})
+        index[LANE] = {"title": "Bakım şeridi", "status": "lane"}   # dosya önce: index'te olup dosyası olmayan şerit planı kilitlerdi
+        self.write_index(index)
 
     def edit(self, tid: str, title: str | None, flows: list[str], after: list[str],
              touches: list[str] | None = None, drop_flows: list[str] | None = None,
@@ -458,6 +478,11 @@ class Plan:
             notes.append(f"görevde açık iş var: nightshift rescope {t['work']} iş kaydını görevin yeni hâline getirir")
         ap = approval(ph)
         now = self.risky(tid, t)
+        if pid == LANE and widened:
+            self.lane_fits(t.get("kind") or "fix", widened)
+            if t.get("status") in ("todo", "failed"):   # şerit onayı görev başına: kapsam genişleyince yeniden onay
+                self.set_task(tid, status="proposed")
+                notes.append(f"kapsam genişledi: {tid} yeniden onay bekliyor (nightshift plan approve {tid})")
         if ap and tid in (ap.get("tasks") or []) and (now != before or (widened and now)):
             ap["tasks"] = [x for x in ap["tasks"] if x != tid]
             ap["risky"] = [x for x in ap.get("risky") or [] if x != tid]
@@ -692,7 +717,7 @@ class Plan:
             reasons.append(f"plan onayından sonra eklendi; kullanıcı onaylayınca başlar (nightshift plan approve {tid} ya da faz)")
         lo, hi = self.tiers(t)
         # yan uygulama (side/...) katman sırasına girmez: sırası yalnız --after ile (ör. ekran API görevinden sonra)
-        lower = [] if self.side_only(t) else sorted(
+        lower = [] if self.side_only(t) or ph.get("status") == "lane" else sorted(   # şerit görevleri birbirinden bağımsız
             uid for uid, u in ph["tasks"].items()
             if uid != tid and u.get("status") not in FINISHED | {"proposed"} and self.tiers(u)[0] < hi
             and u.get("on") != tid and not self.side_only(u))  # bu görevi bekleyen alt katman işi engel değil (yoksa karşılıklı kilit)
@@ -812,6 +837,8 @@ class Plan:
             if pid not in index:
                 raise self.c.Refuse(f"faz yok: {pid}")
             for tid, t in self.load(pid)["tasks"].items():
+                if pid == LANE and not phase and not statuses and t.get("status") in FINISHED:
+                    continue   # şeridin biten görevleri süzgeçsiz listeyi büyütmez
                 layers = {self.layer_of(p) for p in t.get("touches") or []}
                 if layer and layer not in layers and layer.upper() != TASK.match(tid).group(2) \
                         and not any(codes.get(x) == layer.upper() for x in layers):
@@ -1012,7 +1039,7 @@ class Plan:
             if len(live) > MAX_TASKS:
                 warnings.append(f"{pid}: {len(live)} görev (> {MAX_TASKS}): fazı böl")
             # paketi açan arch görevi bu fazda ya da önceki (önceden planlanmış) bir fazda olabilir
-            arch_pkgs = {p for qid, q in self.live().items() if phase_no(qid) <= phase_no(pid)
+            arch_pkgs = {p for qid, q in self.live().items() if (phase_no(qid) <= phase_no(pid) if pid != LANE else q.get("status") != "planned")
                          for t in q["tasks"].values() if t.get("kind") == "arch" and t.get("status") != "dropped"
                          for p in t.get("touches") or []}
             covered = {flow_id(f) for t in live.values() for f in t.get("flows") or []}
@@ -1035,7 +1062,8 @@ class Plan:
                     warnings.append(f"{tid}: birden çok katmana dokunuyor; paralellik düşer, bölmeyi düşün")
                 for a in t.get("after") or []:
                     if a not in all_ids:
-                        errors.append(f"{tid}: after {a} yok")
+                        if self.status_of(a) is None:   # arşivlenmiş fazın görevi bitmiştir
+                            errors.append(f"{tid}: after {a} yok")
                     elif all_ids[a][1].get("status") == "dropped" and t.get("status") not in FINISHED:
                         errors.append(f"{tid}: after {a} düşürülmüş; görev sonsuza kadar bekler (after'ı kaldır: nightshift plan edit {tid} --drop-after {a}; ya da görevi düşür)")
                     elif self.tiers(all_ids[a][1])[0] > self.tiers(t)[1] and not self.side_only(all_ids[a][1]) and not self.side_only(t):
@@ -1168,7 +1196,7 @@ def main(c, project, argv: list[str], who: str, arch_root: Path | None = None) -
                     if tid in (ap.get("tasks") or []) and tid in (ap.get("risky") or []):
                         print(f"onay   {tid}: {reason} — plan onayıyla sormadan kapanır (reviewer yine inceler)")
                     else:
-                        print(f"onay   {tid}: {reason} — onay bekliyor: nightshift plan approve {pid} (onaysız kapanışta kullanıcıya sorulur)")
+                        print(f"onay   {tid}: {reason} — onay bekliyor: nightshift plan approve {tid if pid == LANE else pid} (onaysız kapanışta kullanıcıya sorulur)")
             gaps = pl.approval_gaps(pid, ph) if approval(ph) else []
             if gaps:
                 print(f"onay   {pid}: onaydan sonra eklenen görevler onaysız: {', '.join(gaps)} (nightshift plan approve {pid} ile yeniden onaylat)")
@@ -1288,21 +1316,17 @@ def cmd_triage(c, pl: Plan, project, who: str, a) -> int:
     it = next((x for x in items if x["id"] == a.item), None)
     if it is None:
         raise c.Refuse(f"birikimde {a.item} yok (nightshift plan backlog --all)")
-    it.pop("task", None)
+    prior = it.pop("task", None)
     it.pop("deferred", None)
     if a.decision == "plan":
         pl.require()
+        if not a.task and prior and str(prior).startswith(LANE + "-") and pl.status_of(prior) not in FINISHED | {None}:
+            a.task = prior   # aynı karar yinelendi: şeritteki görev yeniden açılmaz
         if not a.task:   # varsayılan: bakım şeridinde düzeltme görevi; triyaj kullanıcının kararıdır, görev onaylı açılır
             target = str(it.get("target") or "")
             touch = target if "/" in target else f"features/{flow_id(target).split('.')[0]}" if "." in target else ""
             if not touch:
                 raise c.Refuse(f"{a.item} hedefi paket değil ({target or '?'}): görevi elle aç (nightshift plan add <faz|M> ...), sonra --task", 2)
-            _, cfg, _ = pl.std()
-            layer, _, name = touch.partition("/")
-            inv = cfg.inventory.get(layer) if cfg is not None else None
-            if inv is not None and name and name not in inv:   # yeni paket mimari karardır: bakım düzeltmesi açmaz
-                raise c.Refuse(f"{touch} envanterde yok: yeni paket bakım düzeltmesi değil; görevi elle aç "
-                               f"(nightshift plan add <faz> --kind arch ...), sonra --task", 2)
             a.task = pl.add(LANE, "fix", str(it.get("title") or it.get("topic") or a.item), [touch], [], [], frm=a.item, status="todo")
             project.event(who, a.task, "plan", why=f"bakım görevi ({a.item}): {a.why}")
             print(pl.task_line(a.task, pl.find(a.task)[2]))
@@ -1630,7 +1654,7 @@ def backlog_gate(c, pl: Plan, exiting: list[str]) -> None:
         print("\n".join("  " + backlog_line(it) for it in rest))
     if hold:
         raise c.Refuse(f"birikimde {len(hold)} güvenlik ya da veri bütünlüğü maddesi karar bekliyor; faz arşivlenmedi. Kullanıcıya göster; "
-                       "kararı: nightshift plan triage <B..> plan --task <görev> | defer | drop --why \"<kullanıcının sözü>\"\n  "
+                       "kararı: nightshift plan triage <B..> plan [--task <görev>] | defer | drop --why \"<kullanıcının sözü>\"\n  "
                        + "\n  ".join(backlog_line(it) for it in hold), c.EXIT_LIMIT)
 
 
@@ -1657,8 +1681,15 @@ def flag_target(c, pl: Plan, pid: str, ph: dict, src: str, target: str, why: str
         touches, flows, kind = [f"features/{flow_id(target).split('.')[0]}"], [target], "arch"
     else:
         raise c.Refuse(f"hedef katman/paket ya da akış olmalı: {target}", 2)
-    for uid, u in ph["tasks"].items():   # src'yi bekleyen görev aday değildir (after ya da bayrakla): karşılıklı kilit olur
-        if uid != src and u.get("status") not in FINISHED and set(touches) & set(u.get("touches") or []) and u.get("kind") == kind \
+    pool = dict(ph["tasks"])
+    if pid == LANE:   # şerit işinin bayrağı etkin fazdaki aynı paket görevine de bağlanır
+        for qid, q in pl.live().items():
+            if qid != LANE and q.get("status") == "active":
+                pool.update(q["tasks"])
+        kind = "fix" if kind == "build" else kind
+    for uid, u in pool.items():   # src'yi bekleyen görev aday değildir (after ya da bayrakla): karşılıklı kilit olur
+        if uid != src and u.get("status") not in FINISHED and set(touches) & set(u.get("touches") or []) \
+                and (u.get("kind") == kind or (pid == LANE and {u.get("kind"), kind} <= {"build", "fix"})) \
                 and src not in (u.get("after") or []) and u.get("on") != src:
             return uid, False
     return pl.add(pid, kind, why, touches, flows, [], frm=src, status="proposed"), True

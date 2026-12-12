@@ -22,7 +22,7 @@ Görev durumları: `todo`, `taken` (işe çevrildi), `waiting` (`nightshift flag
 
 Faz durumları: `planned`, `active`, `done`. Aynı anda tek faz aktif olur. Faz, bütün görevleri bitince ve her `exit` akışı biten bir görevin akışlarında geçince `done` olur.
 
-**Bakım şeridi (`M`).** Faza girmeyen küçük düzeltmeler için kalıcı şerittir; faz değildir, durumu hep `lane`. İlk `nightshift plan add M ...` ile açılır; görev kimliği `M-I01` biçimindedir. Şerit görevi `proposed` başlar ve tek tek onaylanır (`nightshift plan approve M-I01`); şeridin toplu plan onayı yoktur. Şerit fazın bitişini, `plan advance`'i ve `archive`'i tutmaz, kendisi arşivlenmez; biten görevlerinin işleri `nightshift archive` ile arşive gider. `nightshift next` şerit görevlerini faz görevlerinden sonra sıralar; katman sırası, paket ve dosya çakışması kuralları aynıdır. Yeni paket açan iş şeride girmez: o mimari karardır, bir faza `arch` görevi olarak eklenir.
+**Bakım şeridi (`M`).** Faza girmeyen küçük düzeltmeler için kalıcı şerittir; faz değildir, durumu hep `lane`. İlk `nightshift plan add M ...` ile açılır; görev kimliği `M-I01` biçimindedir. Şerit görevi `proposed` başlar ve tek tek onaylanır (`nightshift plan approve M-I01`); şeridin toplu plan onayı yoktur. Şerit fazın bitişini, `plan advance`'i ve `archive`'i tutmaz, kendisi arşivlenmez; biten görevlerinin işleri `nightshift archive` ile arşive gider. `nightshift next` şerit görevlerini faz görevlerinden sonra sıralar ve açık şerit görevi faz geçişi önerisini gizlemez. Paket ve dosya çakışması kuralları aynıdır; şerit görevleri birbirini katman sırasıyla beklemez. `arch` görevi ve envanterde olmayan paket şeride girmez (çıkış 2): o mimari karardır, bir faza `arch` görevi olarak eklenir. Şerit görevinin kapsamı `plan edit --touch` ile genişlerse görev yeniden onay bekler. Süzgeçsiz `plan tasks` şeridin yalnız açık görevlerini gösterir.
 
 Katman sırası: bir fazda alt katman bitmeden üst katman görevi başlamaz (`core`/`config` < `lib`/`infra` < `features` < `interface`/`worker`/`bootstrap`). Yan uygulama görevleri (`side/...`) bu sıraya girmez; sırası yalnız `--after` ile verilir.
 
@@ -62,7 +62,7 @@ M    şerit    Bakım şeridi: 1 açık, 2 bitmiş (M-I03)
 
 ### nightshift plan tasks
 
-**Ne yapar.** Görevleri tek satırda listeler (kimlik, durum, tür, dokunduğu paketler, başlık, bağlı iş ve beklediği görev). Süzgeçsiz çağrılırsa aktif fazı listeler.
+**Ne yapar.** Görevleri tek satırda listeler (kimlik, durum, tür, dokunduğu paketler, başlık, bağlı iş ve beklediği görev). Süzgeçsiz çağrılırsa aktif fazı ve bakım şeridinin açık görevlerini listeler.
 
 **Kim çalıştırır.** Herkes (okuma).
 
@@ -370,7 +370,7 @@ B2   quality  lib/text  abbrev  1 iş  open — kısaltma ortak olabilir
 
 **Ne yapar.** Birikim maddesine kullanıcının kararını yazar; gerekçe maddeye ve olay günlüğüne girer.
 
-- `plan`: maddeyi onu karşılayacak, henüz yapılmamış göreve bağlar (`--task`; görevi önce `nightshift plan add` ile aç; onaylı faza eklenen görev `nightshift plan approve` ister). `--task` verilmezse bakım şeridinde maddenin paketine `fix` görevi açılır, `todo` başlar (karar kullanıcının onayıdır). Hedef paket envanterde yoksa ya da paket değilse görev açılmaz (çıkış 2): yeni paket bir faza `arch` görevi olarak eklenir. Görev düşürülürse madde yeniden karar bekler.
+- `plan`: maddeyi onu karşılayacak, henüz yapılmamış göreve bağlar (`--task`; görevi önce `nightshift plan add` ile aç; onaylı faza eklenen görev `nightshift plan approve` ister). `--task` verilmezse bakım şeridinde maddenin paketine `fix` görevi açılır, `todo` başlar (karar kullanıcının onayıdır); aynı karar yinelenirse aynı görev kullanılır. Hedef paket envanterde yoksa ya da paket değilse görev açılmaz (çıkış 2): yeni paket bir faza `arch` görevi olarak eklenir. Şeride bağlanan `security`/`data` maddesi faz kapanışını artık tutmaz; görev şeritte bekler. Görev düşürülürse madde yeniden karar bekler.
 - `defer`: şimdiki fazın sonrasına erteler; o fazın kapanışı geçer, sonraki faz kapanışı yeniden sorar.
 - `drop`: bırakır.
 

@@ -937,7 +937,7 @@ engel sayıları: bagimlilik-bekliyor=1
 
 ### nightshift show
 
-**Ne yapar.** Tek işin özetini verir: durum, risk, tur, taban commit'i, dal, worktree, dosyalar, akışlar, kapı komutları, açık engel ve her rolün son raporu. Hiçbir şeyi değiştirmez; arşivdeki işi arşiv satırından kısaca gösterir (`(arşivde)`: commit, risk, hüküm, tur, onay nedeni, base, dal, akışlar).
+**Ne yapar.** Tek işin özetini verir: durum, risk, tur, taban commit'i, dal, worktree, dosyalar, akışlar, kapı komutları, açık engel ve her rolün son raporu. Hiçbir şeyi değiştirmez; arşivdeki işi arşiv satırından kısaca gösterir (`(arşivde)`: durum, commit, risk, hüküm, inceleme sayısı, onay nedeni, base, dal, akışlar).
 
 **Kim çalıştırır.** Ana oturum ve dört ajan. Ajanların ilk adımı `nightshift show <W-xxxx> --for <rol>`: ana oturum görev mesajına yalnız iş kimliğini, isteği ve bulguları yazar; bağlamın geri kalanı iş kaydından gelir.
 
@@ -1008,8 +1008,8 @@ Kapalı iş de gösterilir (durum köşeli parantezde; tester/reviewer/writer so
 ```text
 $ nightshift show W-0001
 W-0001 [done] P1-F01 Kütüphane  (arşivde)
-  commit 8e1b3cfc32, risk C0, hüküm approve, tur 1, onay: gerekmedi
-  base fba56d82db  dal nightshift/W-0001  kapandı 2026-12-12T23:00:04
+  done, commit 8e1b3cfc32, risk C0, hüküm uygun, inceleme 1, onay: gerekmedi
+  base fba56d82dbb16153b6064baad9d1d7a2e561b931  dal nightshift/W-0001  kapandı 2026-12-12T23:00:04
     akış library.library.browse
 
 $ nightshift show W-0009
@@ -1566,7 +1566,7 @@ senden beklenen: yok
 
 ### nightshift archive
 
-**Ne yapar.** Biten fazları `.claude/plan/archive/` altına (önce `nightshift plan advance` ile aynı birikim kapısı: karar bekleyen `security` ya da `data` maddesi varken çıkış 3 ve hiçbir şey, kapanmış işler de, taşınmaz; sonra aynı ortam kapısı (`tests.env`: up, migrate, down) ve faz çıkış testleri koşar: kalan ya da kabul edilmemiş atlanan test varsa çıkış 3 ve hiçbir şey taşınmaz; fazın dalları ana dala girmemişse testler fazın kodu olmadan koşmaz: onaylı fazda `archive` reddeder ve `nightshift plan advance`'i gösterir (birleştirir ve testleri koşar), elle yürütülen fazda birleştirme kullanıcının kararıdır, faz arşivlenir ve testlerin koşulmadığı, yani kapının atlandığı uyarıyla söylenir), kapanmış iş kayıtlarını (`done`, `abandoned`, `cancelled`) olaylarıyla birlikte taşır: faz görevinin işi `.claude/work/archive/<faz>.jsonl`'a, bakım şeridinin ve plansız iş `.claude/work/archive/<yıl>.jsonl`'a. Arşivlenen faz için `.claude/plan/archive/<faz>.summary.md` yazılır (git'te kalır): görev başına tek satır, iş, commit, risk, inceleme hükmü, tur ve onay nedeni (onay gerekmediyse `gerekmedi`, plan onayıyla kapandıysa `plan P1`); özet işler arşive geçtikçe yenilenir. Hiçbir şey silinmez, tam geçmiş git'tedir. Canlı bir planın görevine bağlı iş arşivlenmez. Arşivlenen işin dalı ana dala birleşmişse (ve worktree'si temizse) silinir; birleşmemiş ya da kirli worktree'li dal durur ve söylenir.
+**Ne yapar.** Biten fazları `.claude/plan/archive/` altına (önce `nightshift plan advance` ile aynı birikim kapısı: karar bekleyen `security` ya da `data` maddesi varken çıkış 3 ve hiçbir şey, kapanmış işler de, taşınmaz; sonra aynı ortam kapısı (`tests.env`: up, migrate, down) ve faz çıkış testleri koşar: kalan ya da kabul edilmemiş atlanan test varsa çıkış 3 ve hiçbir şey taşınmaz; fazın dalları ana dala girmemişse testler fazın kodu olmadan koşmaz: onaylı fazda `archive` reddeder ve `nightshift plan advance`'i gösterir (birleştirir ve testleri koşar), elle yürütülen fazda birleştirme kullanıcının kararıdır, faz arşivlenir ve testlerin koşulmadığı, yani kapının atlandığı uyarıyla söylenir), kapanmış iş kayıtlarını (`done`, `abandoned`, `cancelled`) olaylarıyla birlikte taşır: faz görevinin işi `.claude/work/archive/<faz>.jsonl`'a, bakım şeridinin ve plansız iş `.claude/work/archive/<yıl>.jsonl`'a. Arşivlenen faz için `.claude/plan/archive/<faz>.summary.md` yazılır (git'te kalır): iş başına tek satır (iptal edilip yeniden alınan görevin her işi ayrı), görev, iş, durum, commit, risk, son inceleme hükmü, inceleme sayısı ve onay nedeni (onay gerekmediyse `gerekmedi`, plan onayıyla kapandıysa `plan P1`, bitmemiş işte `-`); özet işler arşive geçtikçe yenilenir. Şeridin işi `--merge`'siz kapandıysa dalı arşivde de durur ve söylenir (fazdaki gibi `advance` birleştirmez). Hiçbir şey silinmez, tam geçmiş git'tedir. Canlı bir planın görevine bağlı iş arşivlenmez. Arşivlenen işin dalı ana dala birleşmişse (ve worktree'si temizse) silinir; birleşmemiş ya da kirli worktree'li dal durur ve söylenir.
 
 **Kim çalıştırır.** Ana oturum.
 

@@ -330,8 +330,8 @@ class Plan(unittest.TestCase):
         self.assertIn('"id": "W-0001"', (r.root / ".claude/work/archive/P1.jsonl").read_text())   # fazın işleri bir arada
         self.assertNotIn('"item": "W-0001"', (r.root / ".claude" / "work" / "events.jsonl").read_text())
         summary = (r.root / ".claude/plan/archive/P1.summary.md").read_text()   # issue #9: iş başına tek satır
-        self.assertIn("| P1-F01 | W-0001 | Kütüphane | commit ", summary)
-        self.assertIn("tur 0, onay: gerekmedi |", summary)
+        self.assertIn("| P1-F01 | W-0001 | Kütüphane | done, commit ", summary)
+        self.assertIn("inceleme 0, onay: gerekmedi |", summary)
         self.assertIn("(arşivde)", r.out("show", "W-0001"))
         self.assertIn("P1-F01 build  Kütüphane", r.out("plan", "show", "P1-F01"))
         self.assertIn("arşivde", r.nightshift("claim", "W-0001", ok=False).stderr)
@@ -962,6 +962,8 @@ class AutonomousPlan(unittest.TestCase):
         self.assertIn("M-I01    proposed", r.out("plan", "tasks"))
         self.assertNotIn("M-I01", ready(r))                                          # onaysız başlamaz
         self.assertNotEqual(r.nightshift("plan", "approve", "M", "--why", "x", ok=False).returncode, 0)
+        self.assertIn("envanterde yok", r.nightshift("plan", "add", "M", "--title", "x", "--touch", "infra/brandnew", ok=False).stderr)
+        self.assertIn("şeridine girmez", r.nightshift("plan", "add", "M", "--kind", "arch", "--title", "x", "--touch", "infra/store", ok=False).stderr)
         r.out("plan", "approve", "M-I01", "--why", "evet")
         self.assertEqual(ready(r), ["M-I01", "P1-I01"])
         nxt = r.out("next")
@@ -972,6 +974,7 @@ class AutonomousPlan(unittest.TestCase):
         change(r, "W-0001", "src/app/infra/store/client.py")
         r.out("close", "W-0001", "--merge")
         self.assertIn("P1   done", r.out("plan"))                                        # açık şerit görevi fazı tutmaz
+        self.assertIn("faz geçişi", r.out("next"))                                    # sürüyor olsa da geçişi gizlemez
         r.out("plan", "phase", "P2", "--title", "Sonraki")
         r.out("plan", "add", "P2", "--title", "Çekici", "--touch", "infra/fetcher")
         r.out("plan", "approve", "P2", "--why", "evet")
@@ -982,6 +985,7 @@ class AutonomousPlan(unittest.TestCase):
         r.out("flag", "W-0002", "infra/objects", "nesne adı doğrulanmıyor", "--backlog", "--topic", "object-name", "--severity", "quality")
         out = r.out("plan", "triage", "B1", "plan", "--why", "bakımda düzelt")
         self.assertIn("M-I02", out)
+        self.assertNotIn("M-I03", r.out("plan", "triage", "B1", "plan", "--why", "yine"))   # aynı karar görevi yinelemez
         self.assertIn("M-I02    todo     fix", r.out("plan", "tasks"))                 # triyaj kullanıcının kararı: onaylı açılır
         self.assertIn("planned → M-I02", r.out("plan", "backlog", "--all"))
         r.out("archive")

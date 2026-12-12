@@ -57,9 +57,9 @@
     "decisions": {"type": "array", "items": {"type": "string", "pattern": "^D-\\d{4}$"}},
     "plan": {"type": ["string", "null"]},
     "unverified": {"type": "array", "items": {"type": "string", "minLength": 1}},
-    "task": {"type": "string", "pattern": "^P\\d+-[A-Z]\\d+$"},
+    "task": {"type": "string", "pattern": "^(P\\d+|M)-[A-Z]\\d+$"},
     "shared": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "merged": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{7,40}$"}},
-    "deferred": {"type": "array", "items": {"type": "string", "pattern": "^P\\d+-[A-Z]\\d+ (giriş|dal):"}}
+    "deferred": {"type": "array", "items": {"type": "string", "pattern": "^(P\\d+|M)-[A-Z]\\d+ (giriş|dal):"}}
   }
 }
