@@ -7,7 +7,7 @@
 import asyncio
 import sys
 
-from app.bootstrap import build
+from app.bootstrap import start
 from app.interface import api
 from app.interface.http import build as build_http
 
@@ -17,13 +17,13 @@ SURFACES = {   # her yüzey kendi satırında (kayıt dosyası: yalnız satır e
 
 
 def http_app(names: list[str] | None = None):
-    return build_http(build(), [SURFACES[n] for n in (names or list(SURFACES))])
+    return build_http(start(), [SURFACES[n] for n in (names or list(SURFACES))])
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["worker"]:
         from app.worker.app import drain
-        print(asyncio.run(drain(build())), "iş koşuldu")
+        print(asyncio.run(drain(start())), "iş koşuldu")
         return 0
     if argv[:1] == ["http"]:
         import uvicorn

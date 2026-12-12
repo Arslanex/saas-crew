@@ -24,6 +24,7 @@ Bu belge `nightshift layout check`'in ürettiği her kural ve uyarı kodunu anla
 | [C4](#c4-depo-sözleşmesi) | depo sözleşmesi | hata | Depo model alır, model döner |
 | [C5](#c5-feature-içinde-port-yok) | feature içinde port yok | hata | Feature'da `Protocol` yok |
 | [C6](#c6-modül-düzeyinde-istemci-yok) | modül düzeyinde istemci yok | hata | İstemci, `global`, singleton |
+| [CR](#cr-core-standartları) | core standartları | uyarı | config dışında ortam okuma, doğrudan saat ve `uuid4`, kayıt yapılandırması yok |
 | [D0](#d0-d1-d2-paket-amacı-ve-yüzeyi) | paket sözdizimi | hata | Paket `__init__.py` ayrıştırılamıyor |
 | [D1](#d0-d1-d2-paket-amacı-ve-yüzeyi) | paket amacı | hata | `__init__.py`'de amaç docstring'i yok |
 | [D2](#d0-d1-d2-paket-amacı-ve-yüzeyi) | paket yüzeyi | hata | `__init__.py`'de `__all__` yok |
@@ -420,6 +421,22 @@ HATA   [C6] src/app/features/orders/service.py: satır 16: global durum; nesneyi
 ```
 
 ✓ İstemci sınıfın kurucusundan gelir ([infra.md](infra.md#nesne-ömrü-c6)). **İstisna yok.**
+
+### CR: core standartları
+
+**Ne denetler.** Üç uyarı:
+- Ortam değişkeni `config` dışında okunuyor (`os.environ`, `os.getenv`); `bootstrap.py` ve `main.py` sayılmaz, `lib` L1'dir.
+- `core/clock.py` varken başka katmanda `datetime.now()`, `datetime.utcnow()` ya da `date.today()`; `core/ids.py` varken `uuid4()` ya da `uuid1()`. Dosya başına ilk satır bildirilir.
+- `bootstrap.py` ya da `main.py` var ama hiçbir yerde kayıt yapılandırması yok (`basicConfig`, `dictConfig`, `fileConfig`, `configure_logging`, `structlog.configure`).
+
+**Neden.** Ayar tek yerde ve açılışta doğrulanmazsa eksik değişken ya beklenmedik yerde çöker ya hiç görünmez. Saat ve kimlik tek yerden gelmezse zaman testte sabitlenemez, kimlikler sırasız kalır. Kayıt yapılandırılmazsa satırlar WARNING düzeyinde düz metindir ve istek kimliği taşımaz. Var olan projeleri kırmamak için uyarıdır.
+
+```text
+uyarı  [CR] src/app/features/orders/service.py: ortam değişkeni config dışında okunuyor; Settings'e alan ekle, bootstrap değeri verir (uyarı)
+uyarı  [CR] src/app/infra/store/repo.py: satır 12: doğrudan sistem saati; zamanı core.clock Clock'tan al (bootstrap verir) (uyarı)
+```
+
+✓ Ayar `Settings` alanı olur, zaman ve kimlik `core`'dan gelir, kayıt `infra/telemetry` ile süreç başında yapılandırılır ([core.md](core.md)). Testler (`tests/`) denetlenmez.
 
 ---
 

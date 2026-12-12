@@ -4,7 +4,7 @@ Bu belge backend standardının en alttaki iki katmanını anlatır: her katman�
 
 ## core: amaç
 
-`core/` her katmanın kullandığı **teknik** tipleri taşır: iş hatalarının tabanı, isteği ya da işi başlatan kimlik, feature'lar arası olay zarfı. İş kavramı değildir. `core` hiçbir katmanı import etmez (B1); bütün katmanlar onu import edebilir.
+`core/` projenin **küçük teknik standartlarının** yeridir: hatanın, aktörün, olayın ve istek bağlamının şekli; zamanın nasıl tutulup yazıldığı; kimliğin nasıl üretildiği. İş kavramı değildir. Giriş ölçütü (beş şart), ihtiyaç doğunca eklenen modüller ve core'a girmeyenlerin yeri: [standards/backend/README.md](../../standards/backend/README.md) "core: ne girer, ne girmez". Beş şartı sağlayan bir standart orada listelenmese de core'a girer. `core` hiçbir katmanı import etmez (B1); bütün katmanlar onu import edebilir.
 
 ### İçine ne girer, ne girmez
 
@@ -14,6 +14,9 @@ Bu belge backend standardının en alttaki iki katmanını anlatır: her katman�
 | Aktör (`Actor`): kim çağırıyor | Kullanıcı kaydı, hesap modeli (kimlik feature'ının işi) |
 | Olay zarfı (`Event`) | Belirli bir olayın payload'ı (sahip feature'ın `schema.py`'sinde) |
 | Genel teknik tip: kimlik, sayfa (`Page`, `PageRequest`) | Fiyat, iade, plan gibi iş kavramları (`lib`) |
+| Zaman standardı (`Clock`, UTC, ISO "Z") | İş saat dilimi, sınırlar (`config`) |
+| Kimlik üretimi (`new_id`, UUIDv7) | Gizli değer ve jeton üretimi (feature ya da infra) |
+| İstek ve iş bağlamı (`context`) | Kayıt yapılandırması (`infra/telemetry`) |
 
 Bir iş kavramı sırf iki feature kullanıyor diye `core`'a taşınmaz. İki ayrı alanın `lib` paketi aynı kavrama ihtiyaç duyuyorsa her paket kavramı kendi dilinde tanımlar ve feature çevirir; kavram gerçekten tek alanınsa iki paket birleşir. Hangisi olduğu kullanıcının verdiği mimari karardır (`arch/decisions.yaml`). Bu denetimi makine yapmaz; reviewer diff'te arar.
 
@@ -25,8 +28,12 @@ Bir iş kavramı sırf iki feature kullanıyor diye `core`'a taşınmaz. İki ay
 core/
 ├── __init__.py      tek cümlelik amaç
 ├── errors.py        AppError: bütün iş hatalarının tabanı (code taşır)
+├── errors.py        ayrıca ProviderError ailesi: RateLimited, Unavailable, Rejected, Misconfigured
 ├── actor.py         Actor(id, tenant_id, roles), Actor.system(): isteği ya da işi başlatan kimlik
-└── events.py        Event: feature'lar arası olay zarfı
+├── events.py        Event: feature'lar arası olay zarfı (id: new_id)
+├── clock.py         zaman standardı: Clock, SystemClock, to_iso, from_iso
+├── ids.py           new_id(): zaman sıralı UUIDv7
+└── context.py       Context, current(), bound(...): istek ve iş bağlamı
 ```
 
 Dosya adı olarak `core.py`, `auth.py`, `security.py` kullanılamaz (A2, "kategori adı"); `utils.py`, `common.py` gibi torba adlar da yasaktır.
@@ -63,13 +70,29 @@ class Actor:
 - `Actor`'a alan eklemek (örneğin `scopes`) mimari karardır; `arch/decisions.yaml`'a yazılır.
 - Kiracının istekten değil aktörden geldiği ve veri katmanında zorlandığı: [tenancy.md](tenancy.md).
 
+### Sağlayıcı hata ailesi
+
+`ProviderError(provider, detail)` dış sağlayıcı hatalarının tabanıdır; infra istemcileri alt sınıfları fırlatır: `RateLimited` (`retry_after` saniye), `Unavailable` (yeniden denenebilir), `Rejected` (yeniden denemek düzeltmez), `Misconfigured` (anahtar ya da adres eksik). Feature bunları kendi `AppError`'una çevirir; `ProviderError` istemciye dönmez.
+
+### Zaman (clock)
+
+Servisler ve depolar zamanı constructor'dan aldıkları `Clock`'tan alır (`self.clock.now()`); `bootstrap` `SystemClock()` kurar, testler sabit saatli bir sınıf verir. Zaman her zaman saat dilimi farkındadır ve UTC tutulur; dışa `to_iso` ile `2026-01-15T09:30:00Z` yazılır, `from_iso` farksız zamanı reddeder. `core/clock.py` varken başka katmanda `datetime.now()` CR uyarısıdır.
+
+### Kimlik (ids)
+
+`new_id()` zaman sıralı UUIDv7 üretir (RFC 9562): indekste yan yana düşer, oluşma sırasını taşır. Model varsayılanları, depolar ve olay zarfı bunu kullanır; `core/ids.py` varken başka yerde `uuid4()` CR uyarısıdır.
+
+### Bağlam (context)
+
+`bound(request_id=..., actor_id=...)` bloğu boyunca bağlamı kurar ve sonunda geri alır; `current()` okur. HTTP `request_id` ara katmanı istek kimliğini ve correlation'ı yazar; worker işi koşarken işin kimliğini ve olayın `causation_id`'sini yazar. Kayıt filtresi (`infra/telemetry`) her satıra bunları ekler. Eşzamanlı istekler birbirinin bağlamını görmez (contextvars).
+
 ### Event
 
 `core/events.py` feature'lar arası olay zarfıdır: `type`, `occurred_at`, `payload`, `tenant_id`, `version`, `correlation_id`, `causation_id`, `id`. `payload` yalnız kimlik ve düz değer taşır; model taşımaz. Olay adı `<sahip feature>.<geçmiş zaman>` biçimindedir (`payments.paid`). Yayımlama, teslim ve yeniden deneme kuralları [events.md](events.md)'de.
 
 ## config
 
-`config/` ayarları taşır; iskelette `config/settings.py` içinde `Settings` (frozen dataclass ya da pydantic-settings) bulunur.
+`config/` ayarları taşır; iskelette `config/settings.py` içinde `Settings` ve `Settings.from_env()` bulunur. Alan adı ortam değişkeninin küçük harfli hâlidir (`database_url` ← `DATABASE_URL`); varsayılanı olmayan alan zorunludur. `bootstrap.start()` açılışta bir kez yükler: eksik zorunlu değişkenlerin hepsi tek `SettingsError`'da listelenir, süreç yarım açılmaz. Değer metin gelir; sayı ya da liste gerekiyorsa `__post_init__`'te çevrilir.
 
 ```text
 config/
@@ -80,10 +103,14 @@ config/
 Kurallar:
 
 - `config` yalnız `core` import eder (B1).
-- Ortamdan okuma burada yapılır. Başka katman `os.environ` okumaz: `lib`'de bu L1 hatasıdır; diğer katmanlarda makine denetlemez, reviewer arar.
+- Ortamdan okuma burada yapılır. Başka katman `os.environ` okumaz: `lib`'de bu L1 hatasıdır; feature, infra, interface ve worker'da CR uyarısıdır (`bootstrap.py` ve `main.py` hariç).
 - Değerler `.env`'den gelir; gizli değer koda yazılmaz (reviewer denetler).
 - Bağlantı havuzu boyutu, sorgu zaman aşımı, `WORKER_CONCURRENCY`, model adları ve fiyatlar gibi çalışma ayarları buradadır; `infra` ve `worker` bunları okur.
-- `Settings` nesnesini `bootstrap.build()` bir kez kurar; katmanlar onu kurucudan alır.
+- `Settings` nesnesini `bootstrap.start()` ortamdan bir kez yükler ve `build(settings)`'e verir; katmanlar onu kurucudan alır. Testler `build(Settings(...))` ile ortamsız kurar.
+
+## Kayıt (infra/telemetry)
+
+Yeni backend projesi `infra/telemetry` paketiyle gelir: `configure_logging(level)` her satırı tek JSON olarak yazar (zaman UTC "Z", düzey, kaydedici, ileti, bağlamdaki istek ve correlation kimliği, istisnada iz). `bootstrap.start()` onu süreç başında bir kez çağırır; paketi yalnız bootstrap kullanır, bu yüzden B5 onu hata saymaz (`core.yaml` `process_setup`). Kayıt yazmak her yerde `logging.getLogger(__name__)` ile yapılır. Var olan projede paket yoksa: `nightshift layout scaffold infra telemetry --kind telemetry`, sonra `bootstrap`'ta `configure_logging(settings.log_level)`.
 
 ## Örnekler
 
@@ -118,9 +145,12 @@ RATE = float(os.environ["RATE"])        # ✗ L1 (ortam)
 
 ```python
 # config/settings.py
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Settings:
-    rate: float = float(os.environ.get("RATE", "1"))
+    rate: float = 1.0        # RATE (from_env metin verir)
+
+    def __post_init__(self):
+        object.__setattr__(self, "rate", float(self.rate))
 
 # features/billing/service.py
 price = quote(items, rate=self.settings.rate)    # lib'e değer argümanla gider
@@ -134,5 +164,6 @@ price = quote(items, rate=self.settings.rate)    # lib'e değer argümanla gider
 | A1 | Kökte yalnız `__init__.py`, `bootstrap.py`, `main.py` durur |
 | A2 | Yasak ad ve kategori adı |
 | L1 | `lib`'de ortam okunmaz |
+| CR | config dışında ortam okuma, core varken doğrudan saat ve `uuid4`, kayıt yapılandırması yok (uyarı) |
 
 Hepsinin ayrıntısı [rules.md](rules.md)'de.

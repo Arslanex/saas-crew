@@ -1367,7 +1367,7 @@ class Init(unittest.TestCase):
             self.assertTrue((root / "src/app/worker/kinds.py").exists())
             self.assertTrue((root / "tests/conftest.py").exists())
             lay.scaffold(root, "infra", "fetcher", None, "first")
-            self.assertIn("infra: [store, fetcher]", (root / "arch/architecture.yaml").read_text())
+            self.assertIn("infra: [telemetry, store, fetcher]", (root / "arch/architecture.yaml").read_text())
             self.assertEqual({r for r, _, _ in lay.check(root)[0]}, {"D1"})
 
 

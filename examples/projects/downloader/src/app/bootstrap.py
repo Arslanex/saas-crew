@@ -1,4 +1,5 @@
 """Bileşim kökü: süreç ömürlü istemcileri ve servisleri bir kez kurar."""
+import logging
 from dataclasses import dataclass
 
 from app.config.settings import Settings
@@ -15,6 +16,12 @@ class Container:
     downloads: DownloadsService
     library: LibraryService
     queue: JobQueue
+
+
+def start() -> Container:
+    """Süreç girişi: kaydı bir kez yapılandırır, kapsayıcıyı kurar (yeni projede infra/telemetry configure_logging)."""
+    logging.basicConfig(level=logging.INFO)
+    return build()
 
 
 def build(settings: Settings | None = None, fetcher: FetcherClient | None = None) -> Container:

@@ -34,6 +34,47 @@ bootstrap ─▶ infra, features                süreç ömürlü nesneleri bir 
 | Biz mi başlatıyoruz (kuyruktaki iş, zamanlı iş)? | `worker` (`kinds.py`, `schedules.py`) |
 | Kimin çağırdığı belirsiz mi? | Çağıran katman belirler. Yalnız `interface` kullanıyorsa `infra`'da olamaz |
 
+## core: ne girer, ne girmez
+
+`core` projenin **küçük teknik standartlarının** yeridir: zamanın nasıl tutulup yazıldığı, kimliğin nasıl üretildiği, hatanın, aktörün, olayın ve istek bağlamının şekli. Bir şey şu beş şartın hepsini sağlıyorsa core'a girer; aşağıdaki listede olması gerekmez:
+
+1. Hiçbir uygulama katmanını import etmez (B1).
+2. Giriş-çıkış yapmaz: ağ, disk, veritabanı, ortam değişkeni, kayıt yapılandırması yok.
+3. Teknik kavramdır, iş kavramı değildir ("kimlik", "saat", "sayfa"; "program durumu", "üyelik kuralı" değil).
+4. En az iki katman kullanır ya da standart onu her projede gerekli sayar.
+5. Seyrek değişir: herkes ona bağlı olduğu için değişikliği pahalıdır.
+
+**İskeletle gelenler:** `errors` (iş hatası tabanı `AppError` ve sağlayıcı hata ailesi `ProviderError`, `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`), `actor`, `events`, `clock` (zaman standardı: `Clock` protokolü, `SystemClock`, saat dilimi farkında UTC, ISO "Z" yazımı), `ids` (zaman sıralı UUIDv7: `new_id()`), `context` (istek ve iş bağlamı: istek kimliği, correlation, causation, aktör, kiracı; HTTP ara katmanı ve worker yazar, kayıt satırı okur).
+
+**İhtiyaç doğunca eklenenler** (iskelet getirmez; koşul oluşunca aynı şartlarla yazılır):
+
+| Modül | İçerik | Ne zaman |
+|---|---|---|
+| `retry` | Retry-After ayrıştırma, üstel ve rastgele sapmalı bekleme süresi | ilk dış HTTP istemcisi |
+| `secret` | Yazdırılınca ve kayda düşünce değeri gizleyen tip; ayarlar sırları bununla taşır | ayarlarda ilk sır |
+| `redact` | E-posta, telefon, jeton maskeleme (saf) | kişisel veri işleyen ilk feature |
+| `pagination` | Sayfa tipi, imleç kodlama ve çözme | ikinci sayfalı liste ucu |
+| `values` | Teknik değer tipleri (normalize e-posta, https adresi, ülke kodu) | aynı değer iki katmanda doğrulanınca |
+| `health` | Hazırlık denetimi protokolü | birden çok dış bağımlılık hazırlığa girince |
+| `idempotency` | Girdiden kararlı idempotens anahtarı | webhook ve worker aynı anahtarı kullanınca |
+
+**core'a girmeyenler ve yerleri:**
+
+| İstek | Yer | Neden |
+|---|---|---|
+| Tek örnekli istemci (veritabanı, önbellek, kuyruk), singleton | `bootstrap` | Süreç başında bir kez kurulur, constructor ile verilir (C6) |
+| Ortam değişkeni okuma, ayar sınıfı | `config` | Tek yerde, açılışta doğrulanır (`Settings.from_env`); eksiklerin hepsi tek hatada |
+| Kayıt yapılandırması, hata izleme, telemetri gönderimi | `infra/telemetry` | Dışarıya açılır; `bootstrap.start()` süreç başında bir kez çağırır |
+| Kayıt yazmak | her yerde `logging.getLogger(__name__)` | Sarmalayıcı yazılmaz |
+| Gizli değer, jeton üretimi | feature ya da infra | Sırrın nasıl üretildiği güvenlik kararıdır |
+| Test saati, sahte kimlik üretici | tests | Üretimde test çifti yok (LK) |
+| İş kavramı, iş enum'u, para ve kural hesabı | lib ya da feature | core teknik kalır |
+| HTTP durumu, hata gövdesi | `interface/http` | Taşımaya özeldir |
+| Sağlayıcı arayüzü (posta gönderici protokolü gibi) | lib portları ya da feature | core sağlayıcı bilmez |
+| İş saat dilimi, eşikler, sınırlar | `config` | Ürün ayarıdır |
+
+Denetim (CR, uyarı): config, bootstrap ve main dışında ortam okuması; `core/clock.py` ve `core/ids.py` varken başka yerde doğrudan `datetime.now` ya da `uuid4`; süreç girişi olup hiçbir yerde kayıt yapılandırması olmaması. Ayrıntı: [core.md](../../docs/backend/core.md).
+
 ## Yüzeyin dış sisteme ihtiyacı (kimlik doğrulama gibi)
 
 Ara katman ya da uç (`interface/*`) bir dış sisteme gitmek zorunda kalırsa (jeton ya da belge doğrulama, imza kontrolü,

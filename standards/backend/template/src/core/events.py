@@ -1,7 +1,8 @@
 """Feature'lar arası olay zarfı: yayımlayan servis aynı transaction'da outbox'a yazar, worker okur, dinleyenin runner'ına verir."""
 from dataclasses import dataclass, field
 from datetime import datetime
-from uuid import uuid4
+
+from app.core.ids import new_id
 
 Scalar = str | int | float | bool | None
 
@@ -15,4 +16,4 @@ class Event:
     version: int = 1                            # payload'dan alan çıkınca ya da anlamı değişince artar
     correlation_id: str | None = None           # zincirin ilk isteği (istek kimliği)
     causation_id: str | None = None             # bu olayı doğuran olay ya da istek
-    id: str = field(default_factory=lambda: uuid4().hex)    # tüketici bununla tekrarı tanır
+    id: str = field(default_factory=new_id)    # tüketici bununla tekrarı tanır (UUIDv7)

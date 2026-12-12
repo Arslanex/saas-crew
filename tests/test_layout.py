@@ -145,7 +145,7 @@ class InitOnExistingProject(unittest.TestCase):
                 made = lay.init(Path(d), "backend", prof, "src/app")
                 self.assertEqual(lay.check(Path(d))[0], [], prof)
                 need = "database" if prof == "sql" else "store"
-                self.assertEqual(lay.load(Path(d)).inventory["infra"], [need])
+                self.assertEqual(lay.load(Path(d)).inventory["infra"], ["telemetry", need])
                 self.assertIn("sonra: nightshift layout check", made[-1])
 
     def test_data_package_skeleton_follows_the_profile(self):
@@ -385,6 +385,48 @@ class BackendRules(unittest.TestCase):
         self.assertTrue(lay.path_problems(root, root / "src/app/infra/access/client.py"))
         self.assertTrue(lay.path_problems(root, root / "src/app/features/chat/utils.py"))
         self.assertEqual(lay.path_problems(root, root / "docs/readme.md"), [])
+
+
+class CoreStandards(unittest.TestCase):
+    """issue #14: core'un küçük standartları (saat, kimlik, bağlam), config'te ortam, infra/telemetry ile kayıt."""
+
+    def test_fresh_skeleton_is_clean_and_brings_core_standards(self):
+        p = Proj(std="backend", profile="sql")
+        for f in ("core/clock.py", "core/ids.py", "core/context.py", "infra/telemetry/logs.py"):
+            self.assertTrue((p.root / "src/app" / f).is_file(), f)
+        self.assertIn("telemetry", lay.load(p.root).inventory["infra"])
+        errors, warns = p.check()
+        self.assertEqual(errors, [])
+        self.assertFalse([w for w in warns if w[0] in ("CR", "B5") and "telemetry" in w[1] + w[2]], warns)
+        self.assertFalse([w for w in warns if w[0] == "CR"], warns)
+
+    def test_core_standards_warnings(self):
+        p = Proj(std="backend", profile="sql")
+        p.scaffold("features", "orders", "flat")
+        p.write("src/app/features/orders/helpers.py",
+                "import os\nfrom datetime import datetime\nimport uuid\n\n"
+                "def f():\n    return os.environ.get('X'), datetime.now(), uuid.uuid4()\n")
+        cr = [m for r, _, m in p.check()[1] if r == "CR"]
+        self.assertEqual(len(cr), 3, cr)
+        p.write("src/app/config/extra.py", "import os\nX = os.getenv('X')\n")   # config serbest
+        self.assertEqual(len([w for w in p.check()[1] if w[0] == "CR"]), 3)
+
+    def test_clock_and_id_warnings_need_the_core_modules(self):
+        p = Proj(std="backend", profile="sql")
+        p.scaffold("features", "orders", "flat")
+        p.write("src/app/features/orders/helpers.py", "from datetime import datetime\nfrom uuid import uuid4\nA = (datetime.now(), uuid4())\n")
+        self.assertEqual(len([w for w in p.check()[1] if w[0] == "CR"]), 2)
+        (p.root / "src/app/core/clock.py").unlink()
+        (p.root / "src/app/core/ids.py").unlink()
+        p.write("src/app/core/events.py", "")
+        self.assertEqual([w for w in p.check()[1] if w[0] == "CR"], [])
+
+    def test_missing_logging_setup_warns(self):
+        p = Proj(std="backend", profile="sql")
+        text = (p.root / "src/app/bootstrap.py").read_text()
+        p.write("src/app/bootstrap.py", text.replace("    configure_logging(settings.log_level)\n", ""))
+        p.write("src/app/infra/telemetry/logs.py", "x = 1\n")
+        self.assertTrue(any(r == "CR" and "kayıt" in m for r, _, m in p.check()[1]))
 
 
 class LibRules(unittest.TestCase):

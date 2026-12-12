@@ -4,7 +4,7 @@ standard: backend
 profile: nosql          # nosql | sql
 root: src/app           # kaynak kökü; son klasör adı paket adıdır
 inventory:
-  infra: [store]
+  infra: [telemetry, store]
   lib: []
   features: []          # soldaki feature yalnız sağındakileri import edebilir
   interface: [http, api]  # http = taşıma çekirdeği; yüzeyler: api, admin, webhooks, realtime, mcp, events, cli

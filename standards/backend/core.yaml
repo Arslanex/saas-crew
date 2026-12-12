@@ -31,6 +31,7 @@ kernel: {interface: http}     # yalıtılmış katmanda herkesin kullanabildiği
 ordered: [features]      # envanterde soldaki feature yalnız sağındakileri, yalnız paket kökünden import eder
 needs_user:              # bu katmanın her paketini şu katmanlardan biri kullanmalı
   infra: [features, worker, infra]
+process_setup: [infra/telemetry]   # süreç başında bir kez kurulur (kayıt yapılandırması): kullanıcısı yalnız bootstrap olabilir
 names:
   banned_dirs: [helpers, utils, util, common, misc, tools, managers, mappers, dto, dtos]
   banned_files: [utils, util, common, misc, tools, manager, mapper, mappers, dto]

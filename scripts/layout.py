@@ -681,6 +681,8 @@ def import_violations(cfg: Cfg, files: dict[str, str]) -> tuple[list[Violation],
             continue  # kullanıcı katmanı henüz yok: kural erken
         for pkg in sorted({pkg_of(r) for r in files if layer_of(cfg, r) == layer and pkg_of(r)}):
             got = users.get((layer, pkg), set())
+            if f"{layer}/{pkg}" in (core.get("process_setup") or []) and got <= {"bootstrap", "main"} and got:
+                continue   # süreç başında bir kez kurulan paket (kayıt yapılandırması): kullanıcısı bootstrap
             if not got:
                 warns.append(("B5", f"{layer}/{pkg}", "kullanıcısı yok (silinebilir mi?)"))
             elif not got & set(allowed_layers):
@@ -878,6 +880,48 @@ def migration_warnings(files: dict[str, str], outside: dict[str, str] | None = N
 
 
 ENGINE_CALLS = ("create_engine", "create_async_engine", "engine_from_config", "async_engine_from_config")
+
+
+LOG_SETUP = re.compile(r"\b(basicConfig|dictConfig|fileConfig|configure_logging|structlog\.configure)\s*\(")
+
+
+def core_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
+    """CR (issue #14, uyarı): core'un küçük standartları atlanıyor. Ortam yalnız config'te (bootstrap ve main hariç)
+    okunur; core/clock.py ya da core/ids.py varken başka yerde doğrudan saat ya da uuid4 çağrılmaz; bir süreç girişi
+    varken kayıt hiç yapılandırılmamışsa uyarır. lib'deki ortam ve saat L1'dir, burada tekrar sayılmaz."""
+    out: list[Violation] = []
+    has_clock, has_ids = "core/clock.py" in files, "core/ids.py" in files
+    env_reads = deploymap().env_reads
+    for rel, text in sorted(files.items()):
+        layer = layer_of(cfg, rel)
+        if layer in ("config", "core", "lib") or rel in ("bootstrap.py", "main.py"):
+            continue
+        if env_reads(text):
+            out.append(("CR", rel, "ortam değişkeni config dışında okunuyor; Settings'e alan ekle, bootstrap değeri verir (uyarı)"))
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        clock = ids = None
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            f = n.func
+            leaf = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+            owner = f.value if isinstance(f, ast.Attribute) else None
+            owner_name = owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", "")
+            if has_clock and clock is None and leaf in ("now", "utcnow", "today") and owner_name in ("datetime", "date"):
+                clock = n.lineno
+            if has_ids and ids is None and leaf in ("uuid4", "uuid1"):
+                ids = n.lineno
+        if clock:
+            out.append(("CR", rel, f"satır {clock}: doğrudan sistem saati; zamanı core.clock Clock'tan al (bootstrap verir) (uyarı)"))
+        if ids:
+            out.append(("CR", rel, f"satır {ids}: rastgele uuid; kimliği core.ids.new_id üretir (zaman sıralı) (uyarı)"))
+    if ("bootstrap.py" in files or "main.py" in files) and not any(LOG_SETUP.search(t) for t in files.values()):
+        out.append(("CR", "bootstrap.py", "kayıt hiç yapılandırılmıyor (düzey ve bağlam yok); süreç başında bir kez "
+                    "configure_logging çağır: nightshift layout scaffold infra telemetry --kind telemetry (uyarı)"))
+    return out
 
 
 def engine_warnings(files: dict[str, str]) -> list[Violation]:
@@ -1235,7 +1279,7 @@ def raw_check(project: Path) -> tuple[Cfg, list[Violation], list[Violation]]:
         ten, ten_bad = tenancy(cfg.project)
         me, mw = migration_warnings(files, outside_migrations(cfg), ten, deploymap().roles_defined(cfg.project))
         errors += me
-        w2 = w2 + cw + mw + engine_warnings(files) + ([("MG", "arch/decisions.yaml", f"{ten_bad} (uyarı)")] if ten_bad else [])
+        w2 = w2 + cw + mw + engine_warnings(files) + core_warnings(cfg, files) + ([("MG", "arch/decisions.yaml", f"{ten_bad} (uyarı)")] if ten_bad else [])
         am = archmap()
         proj = am.Project(cfg, rels)
         errors += proj.contradictions() + am.owns_violations(cfg, proj.idx)
@@ -1442,6 +1486,9 @@ RLS_TEMPLATE = (STANDARDS / "backend" / "profiles" / "sql" / "rls.py").read_text
 
 def templates(cfg: Cfg, layer: str, kind: str, name: str) -> dict[str, str]:
     N, C = name, camel(name)
+    if cfg.std == "backend" and layer == "infra" and kind == "telemetry":   # kayıt yapılandırması (issue #14)
+        base = STANDARDS / "backend" / "kinds" / "telemetry"
+        return {f.name: f.read_text(encoding="utf-8") for f in sorted(base.glob("*.py"))}
     if cfg.std == "backend" and layer == "interface":  # yüzey adları kapalı; şablon standards/backend/surfaces/<ad>/
         base = STANDARDS / "backend" / "surfaces" / name
         if not base.is_dir():
@@ -1833,7 +1880,8 @@ def init(project: Path, std: str, profile: str | None, root: str | None) -> list
         text = re.sub(r"(?m)^profile:\s*\S+", f"profile: {profile}", text)
         need = (read_yaml(base / "profiles" / f"{profile}.yaml").get("require_inventory") or {}) if profiles else {}
         for layer, names in need.items():   # profilin istediği paket envantere girer (sql: infra/database, nosql: infra/store)
-            text = re.sub(rf"(?m)^(  {layer}:\s*)\[[^\]]*\]", lambda m: m.group(1) + "[" + ", ".join(names) + "]", text)
+            keep = ["telemetry"] if layer == "infra" else []   # süreç kurulumu her projede kalır (issue #14)
+            text = re.sub(rf"(?m)^(  {layer}:\s*)\[[^\]]*\]", lambda m: m.group(1) + "[" + ", ".join(keep + list(names)) + "]", text)
     if root:
         text = re.sub(r"(?m)^root:\s*\S+", f"root: {root}", text)
     if std == "backend":
@@ -1855,7 +1903,8 @@ def init(project: Path, std: str, profile: str | None, root: str | None) -> list
                 made.append(out.relative_to(project).as_posix())
     cfg = load(project)
     if std == "backend":  # envanterin varsayılan paketleri de açılır; check boş projede temiz başlar
-        defaults = {("infra", "store"): "store", ("infra", "database"): "database" if str(cfg.manifest.get("profile") or "") == "sql" else None}
+        defaults = {("infra", "store"): "store", ("infra", "database"): "database" if str(cfg.manifest.get("profile") or "") == "sql" else None,
+                    ("infra", "telemetry"): "telemetry"}
         for layer, names in cfg.inventory.items():
             for name in names:
                 target = cfg.src / layer / name
@@ -2039,7 +2088,8 @@ def discover(project: Path, root: str | None) -> list[str]:
 
 
 TEMPLATE_KINDS = {"backend": [("features", "flat"), ("features", "engine"), ("lib", "engine"), ("lib", "pure"),
-                              ("infra", "client"), ("infra", "store"), ("infra", "database"), ("interface", "surface")]}
+                              ("infra", "client"), ("infra", "store"), ("infra", "database"), ("infra", "telemetry"),
+                              ("interface", "surface")]}
 
 
 def _flow_problems_at(cfg: Cfg, base: str, idents: list[str], run: str | None = None) -> set[tuple[str, str, str]]:

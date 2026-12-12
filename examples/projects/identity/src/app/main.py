@@ -6,7 +6,7 @@ Worker kuyruğa bağlanınca buraya "worker" girişi eklenir: app.worker.app.han
 """
 import sys
 
-from app.bootstrap import build
+from app.bootstrap import start
 from app.interface import api
 from app.interface.http import build as build_http
 
@@ -16,7 +16,7 @@ SURFACES = {   # yüzey eklenince buraya, her biri kendi satırında (kayıt dos
 
 
 def http_app(names: list[str] | None = None):
-    return build_http(build(), [SURFACES[n] for n in (names or list(SURFACES))])
+    return build_http(start(), [SURFACES[n] for n in (names or list(SURFACES))])
 
 
 def main(argv: list[str]) -> int:
