@@ -186,7 +186,7 @@ Küme içerikleri guard'daki adlarla:
 
 - `NIGHTSHIFT_READ` = `report beat block status show scope area next gate`.
 - `NIGHTSHIFT_WRITER_DENIED` = `open claim round approve reject close cancel take archive rescope` (writer bunların dışında kalan her `nightshift` komutunu çalıştırabilir).
-- `LAYOUT_READ` = `check audit anchor flow flow-diff verify plan impact draft api find errors packages`; ayrıca `nightshift layout baseline --list` (yazmaz). `audit --write-tests` ve tester/reviewer için `draft --sync` kapalıdır.
+- `LAYOUT_READ` = `check audit anchor flow flow-diff verify plan impact draft api find errors packages system`; ayrıca `nightshift layout baseline --list` (yazmaz). `audit --write-tests` ve tester/reviewer için `draft --sync` kapalıdır.
 - `LAYOUT_WRITER` = `LAYOUT_READ` + `scaffold`; `draft --sync` yalnız writer'ındır.
 - Deployer: `LAYOUT_READ` + `deploy`. `deploy-init` yalnız ana oturumun.
 

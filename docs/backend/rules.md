@@ -48,6 +48,7 @@ Bu belge `nightshift layout check`'in ürettiği her kural ve uyarı kodunu anla
 | [T1](#t1-test-paketi-eksik) | test paketi eksik | uyarı | Test klasöründe `__init__.py` yok |
 | [AR](#ar-türetilmiş-dosya-bayat) | türetilmiş dosya bayat | uyarı | `arch/*.yaml` türevi kodla uyuşmuyor |
 | [PK](#pk-paket-kartı-bayat) | paket kartı bayat | uyarı | Onaylanmış kart, onaydan sonra değişen kod |
+| [RS](#rs-dış-kaynak-kaydı) | dış kaynak kaydı | uyarı | `arch/resources.yaml` kodla, örnek ortam dosyasıyla ya da karar kaydıyla uyuşmuyor |
 | [BL](#bl-düzelmiş-taban-kaydı) | düzelmiş taban kaydı | uyarı | Tabandaki eski hata artık yok |
 | [MG](#mg-göç) | göç | uyarı (politikasız RLS + iki rol + kiracı kararı: hata) | `downgrade` yok; politikalı RLS'te `FORCE` yok (çok kiracılı); politikasız RLS; kiracı modeli kararı yok |
 | [DB](#db-veritabanı-motoru) | veritabanı motoru | uyarı | Motor `hide_parameters=True` olmadan kuruluyor |
@@ -891,6 +892,24 @@ uyarı  [DB] src/app/infra/database/engine.py: create_engine hide_parameters=Tru
 ### UY: eşlemeli yerleşim
 
 **Ne denetler.** Standart yerleşimde olmayan bir projede (`layout: mapped` ve `map:` satırları) kaç dosya standart dışı konumda, kaç dosya eşlenmemiş; ayrıca eşleme çakışmaları. Uyum sayısıdır, hata değildir. Biçim: `eşlemeli yerleşim: N dosya standart dışı konumda, M dosya eşlenmemiş (uyarı)`. Eşlemeli yerleşimde paket şekli kuralları (zorunlu `__init__`, paket kökünden import, kayıt listeleri) çalışmaz; bağımlılık ve sahiplik kuralları çalışır. Eşleme için bkz. [arch-files.md](../arch-files.md).
+
+### RS: dış kaynak kaydı
+
+**Ne denetler.** Yalnız `arch/resources.yaml` varsa ([arch-files.md](../arch-files.md#archresourcesyaml)):
+- Etkin kaynağın `via` paketi infra envanterinde yok; envanterdeki bir infra paketi hiçbir kaynağa bağlı değil (`telemetry` sayılmaz).
+- Kaynağın bağlantı anahtarını (`env`) kod okumuyor (`config/settings.py` Settings alanı ya da doğrudan okuma) ya da anahtar örnek ortam dosyasında (`.env.example`) yok.
+- `status: removed` kaynağın paketi envanterde duruyor, anahtarı kodda okunuyor ya da örnek ortam dosyasında duruyor; kaldırma kararı (`decision`) yazılmamış ya da `arch/decisions.yaml`'da yok.
+- Kayıt bozuk: eşleme değil, bilinmeyen alan, geçersiz `status`, büyük harfli olmayan anahtar.
+
+**Neden.** Terk edilen sağlayıcının paketi kodda kalır, bağlantı anahtarı dağıtımda eksik kalır ve çalışma anında ortaya çıkar; "bu proje dışarıda kimle konuşuyor" sorusu beş dosya okunarak cevaplanır. Kayıt isteğe bağlı olduğu için uyarıdır.
+
+```text
+uyarı  [RS] arch/resources.yaml: authsaas kaldırıldı ama infra/authsaas paketi duruyor: paketi ve kullanımlarını sil (uyarı)
+uyarı  [RS] arch/resources.yaml: mailer: bağlantı anahtarı örnek ortam dosyasında yok: MAIL_TOKEN (uyarı)
+uyarı  [RS] src/app/infra/storage: hiçbir kaynağa bağlı değil: arch/resources.yaml'a kaynağını yaz (via: storage) (uyarı)
+```
+
+✓ Her dış kaynak bir satır, `via` ile paketine bağlı; `nightshift layout system` zinciri ve sapmaları gösterir.
 
 ### P0–P11: dağıtım
 

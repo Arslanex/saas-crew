@@ -14,9 +14,9 @@ Bu belge mimari standardı denetleyen, haritayı okuyan ve iskelet açan `nights
 Davranışlar:
 
 - İş worktree'sinde çağrılırsa o ağaç denetlenir, değilse proje kökü.
-- Önyüz (frontend) projelerinde okuma `anchor` ve `verify` ile yapılır; `check`, `facts`, `flow-diff`, `packages`, `baseline --list` ve `scaffold` da çalışır. `flow`, `plan`, `impact`, `api`, `find`, `errors` ve `audit` çalışmaz: `<komut> frontend için yok; anchor ve verify var` (`audit` için `nightshift layout verify kullan`) deyip 2 ile çıkar; yazan `baseline` `taban listesi yalnız backend için`, `draft`, `draft --sync` ve `reviews` da 2 ile çıkar (`draft`: `feature envanterde yok`). Widget kimlikleri `widgets.<ad>` biçimindedir.
+- Önyüz (frontend) projelerinde okuma `anchor` ve `verify` ile yapılır; `check`, `facts`, `flow-diff`, `packages`, `baseline --list` ve `scaffold` da çalışır. `flow`, `plan`, `impact`, `api`, `find`, `errors`, `system` ve `audit` çalışmaz: `<komut> frontend için yok; anchor ve verify var` (`audit` için `nightshift layout verify kullan`) deyip 2 ile çıkar; yazan `baseline` `taban listesi yalnız backend için`, `draft`, `draft --sync` ve `reviews` da 2 ile çıkar (`draft`: `feature envanterde yok`). Widget kimlikleri `widgets.<ad>` biçimindedir.
 - Standart hatası (`LayoutError`) `nightshift layout: <mesaj>` yazar ve **2** ile çıkar. `check` ve `verify` ise bulgu varsa **1** ile çıkar.
-- Rol izinleri: okuma kümesi `check audit anchor flow flow-diff verify plan impact draft api find errors packages` (ve `baseline --list`) tüm ajanlara açıktır. `scaffold` ve `draft --sync` yalnız writer'a; `deploy` yalnız deployer'a; `audit --write-tests` ve geri kalanı (`init`, `deploy-init`, `ownership`, `baseline`, `facts`, `review`, `reviews`, `flows-migrate`) yalnız ana oturum ve insana. Ayrıntı: [nightshift.md](nightshift.md#kim-hangi-komutu-çalıştırabilir).
+- Rol izinleri: okuma kümesi `check audit anchor flow flow-diff verify plan impact draft api find errors packages system` (ve `baseline --list`) tüm ajanlara açıktır. `scaffold` ve `draft --sync` yalnız writer'a; `deploy` yalnız deployer'a; `audit --write-tests` ve geri kalanı (`init`, `deploy-init`, `ownership`, `baseline`, `facts`, `review`, `reviews`, `flows-migrate`) yalnız ana oturum ve insana. Ayrıntı: [nightshift.md](nightshift.md#kim-hangi-komutu-çalıştırabilir).
 
 Aşağıdaki çıktılar `examples/projects` altındaki `identity` (backend), `downloader` (çok feature'lı backend) ve `player` (frontend) örnek projelerinin kopyalarında gerçekten koşuldu. Mutlak yollar `<proje>` ile değiştirildi, uzun çıktı `…` satırıyla kesildi; başka satıra dokunulmadı. Bazı örnekler bilerek bozulmuş bir kopyada koşuldu (ör. bir akışın testi silinmiş); metin bunu söyler.
 
@@ -708,6 +708,34 @@ nightshift layout: feature envanterde yok: nope (envanter: identity)
 ```
 
 **Çıkış kodları.** 0 · 2 feature envanterde yok.
+
+### nightshift layout system
+
+**Ne yapar.** Dış kaynakları (`arch/resources.yaml`) koddan türetilen kanıtla tek ekranda gösterir: kaynak → infra paketi (dış kütüphane ve sürümü) → onu kullanan paketler → bağlantı ortam anahtarı (kodda nerede, örnek ortam dosyasında var mı) → compose servisi ve portu. Kaynağa bağlı olmayan ortam anahtarlarını ve `RS` sapmalarını sona ekler. Yazmaz. Kayıt yoksa infra paketlerinden bir taslak basar (türü, anahtarları ve kaldırılanları insan yazar).
+
+**Kim çalıştırır.** Herkes.
+
+**Söz dizimi.**
+
+```bash
+nightshift layout system [--resource <ad>]
+```
+
+**Örnek.**
+
+```text
+$ nightshift layout system --resource db
+db  postgres  kritik
+  paket    infra/database; dış kütüphane: sqlalchemy 2.0.36
+  kullanan features/orders
+  ortam    DATABASE_URL: kod config/settings.py; örnek ortam var
+  compose  postgres (deploy/docker/compose.development.yaml: 5432:5432)
+sapma yok
+```
+
+Compose servisi adı kaynak ya da paket adıysa, ya da imajı kaynağın türüyle başlıyorsa (`postgres:16` → `kind: postgres`) eşleşir.
+
+**Çıkış kodları.** 0 · 2 kaynak kayıtta yok ya da kayıt okunamadı.
 
 ### nightshift layout packages
 

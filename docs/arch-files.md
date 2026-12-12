@@ -9,6 +9,7 @@ Bu belge, nightshift'in bir projede tuttuğu bütün dosyaların başvurusudur: 
 | `arch/architecture.yaml` | Katmanlar, envanter, veri sahipliği, testler | `nightshift layout init`/`scaffold` (script), insan onayıyla elle | Evet, insan onayıyla |
 | `arch/flows/<feature>/<kavram>.yaml` | Akış niyeti (giriş, adımlar, dallar, testler) | Yazar ajan ya da insan; `draft` taslak üretir | Evet; niyet değişikliği onay ister |
 | `arch/decisions.yaml` | Mimari kararlar | Ana oturum, yalnız kullanıcı onayından sonra | Yalnız insan onayıyla |
+| `arch/resources.yaml` | Dış kaynaklar (veritabanı, e-posta, ödeme…): tür, kullanan infra paketi, bağlantı anahtarları | Ana oturum, insan onayıyla (isteğe bağlı) | Yalnız insan onayıyla |
 | `arch/packages/<katman>.<paket>.yaml` | Paket kartı | `nightshift layout facts` (script); `contracts`/`notes` insan; `review` yalnız `nightshift layout review` | Yalnız `contracts` ve `notes` |
 | `arch/entries.yaml` | Dışa açık her giriş | `nightshift layout facts` | Hayır (türetilir) |
 | `arch/auth.yaml` | Kimlik doğrulama kanıtları | `nightshift layout facts` | Hayır (türetilir) |
@@ -23,7 +24,7 @@ Bu belge, nightshift'in bir projede tuttuğu bütün dosyaların başvurusudur: 
 | `.claude/rules/` | Alan kuralları, kontrol maddeleri | İnsan / taslak script | Evet (insan) |
 | `schemas/*.json` | JSON şemaları (eklentide) | Eklentinin kendisi | Projeye ait değil |
 
-Temel ilke: **aynı bilgi iki dosyada durmaz.** Niyet `flows/`'ta, karar `decisions.yaml`'da, geri kalan her şey koddan türetilir. Türetilen bir dosyada elle yapılan değişiklik bir sonraki `nightshift layout facts` ile silinir. Hangi dosyayı kimin yazabileceğini ayrıca koruma betikleri (guard) zorlar: alt ajanlar (writer, tester, reviewer, deployer) `arch/decisions.yaml`, `arch/product.md`, `arch/baseline.json`, `.claude/plan` ve `.claude/work` dosyalarına okuma dışı Bash komutlarıyla dokunamaz, Edit/Write ile yalnız iş kaydındaki dosyalara yazabilir; `facts`, `review`, `baseline` ve `init` komutları alt ajanlara kapalıdır ([safety.md](architecture/safety.md)).
+Temel ilke: **aynı bilgi iki dosyada durmaz.** Niyet `flows/`'ta, karar `decisions.yaml`'da, dış kaynak `resources.yaml`'da, geri kalan her şey koddan türetilir. Türetilen bir dosyada elle yapılan değişiklik bir sonraki `nightshift layout facts` ile silinir. Hangi dosyayı kimin yazabileceğini ayrıca koruma betikleri (guard) zorlar: alt ajanlar (writer, tester, reviewer, deployer) `arch/decisions.yaml`, `arch/product.md`, `arch/baseline.json`, `.claude/plan` ve `.claude/work` dosyalarına okuma dışı Bash komutlarıyla dokunamaz, Edit/Write ile yalnız iş kaydındaki dosyalara yazabilir; `facts`, `review`, `baseline` ve `init` komutları alt ajanlara kapalıdır ([safety.md](architecture/safety.md)).
 
 ---
 
@@ -130,6 +131,34 @@ decisions:
 Bir karar belirli paketleri ya da akışları bağlıyorsa satıra isteğe bağlı `packages: ["features/orders"]` ve `flows: ["orders.checkout"]` alanları yazılır (yine insan onayıyla). `nightshift show <W-xxxx> --for <rol>` bu bağlarla işe dokunan kararları ajana olduğu gibi alıntılar; ana oturum kararı kendi cümlesiyle aktarmaz.
 
 `/nightshift:shape` ile yazılan kayıtlar ayrıca gerekçeyi, reddedilen seçeneği, `reversible: true|false` ve varsayımsa `assumption: true` alanlarını taşır. Kullanıcının henüz cevaplamadığı karar `status: open` ile yazılabilir. Geri dönüşü zor (`reversible: false`) bir karar varsayım ya da açıkken faz planı onaylanmaz (`nightshift plan approve`); kullanıcı onaylayınca `assumption` kaldırılır ya da seçim yazılır. Karar değişince eski satır silinmez: `status: superseded` ve `superseded_by: "<yeni kararın konusu>"` alır, yenisi eklenir. Yerine geçen karar işlere alıntılanmaz; `packages` alanındaki paket kodda duruyorsa `nightshift plan check` temizlik görevi önerir. Standardın "ilk gün karar" istediği konular: tek kiracılı mı çok kiracılı mı (satır `{subject: tenancy, choice: single|multi}`; RLS denetimi bunu okur, [backend/tenancy.md](backend/tenancy.md)), kimlik feature'ının adı, API sürüm kaldırma tarihleri, olay sürümü geçişi, LLM aşım payı.
+
+---
+
+## arch/resources.yaml
+
+**Ne:** projenin dışarıda kimle konuştuğu: kaynak başına bir satır (veritabanı, önbellek, e-posta sağlayıcısı, ödeme, telemetri). Kaynağı kullanan servisler ve kütüphaneler yazılmaz; paket kartlarından türetilir (elle yazılan eşleme ilk değişiklikte bayatlar).
+**Kim yazar:** ana oturum, kullanıcının onayıyla (`/nightshift:shape`). Dosya isteğe bağlıdır; yoksa hiçbir şey denetlenmez.
+**Elle düzenlenir mi:** Yalnız insan onayıyla.
+
+```yaml
+# Dış kaynaklar: niyet, insan onaylı. Servis ve kütüphane eşlemesi koddan türetilir (nightshift layout system).
+resources:
+  db:       {kind: postgres, via: database, env: [DATABASE_URL], critical: true,
+             envs: {development: "docker, port 5432", production: "yönetilen postgres"}}
+  mailer:   {kind: email-api, via: mailer, env: [MAIL_TOKEN], endpoint: "sağlayıcının gönderim ucu"}
+  calendar: {kind: saas-api, via: calendar, env: [CAL_KEY, CAL_SECRET], direction: both, inbound: "webhooks/calendar"}
+  authsaas: {kind: saas-api, via: authsaas, env: [AUTH_KEY], status: removed, decision: "kimlik sağlayıcı"}
+```
+
+| Alan | Anlamı | Denetlenir mi |
+|---|---|---|
+| `via` | Kaynağı kullanan infra paketinin adı | Evet: envanterde olmalı; envanterdeki her infra paketi bir kaynağa bağlı olmalı (`telemetry` süreç kurulumudur, sayılmaz) |
+| `env` | Bağlantı ortam anahtarları | Evet: kod okumalı (Settings alanı ya da doğrudan okuma), örnek ortam dosyasında (`.env.example`) olmalı |
+| `status` | `active` (varsayılan) ya da `removed` | Kaldırılan kaynağın paketi, kodda okunan ya da örnek ortam dosyasında duran anahtarı uyarı verir |
+| `decision` | Kaldırma kararının konusu (`arch/decisions.yaml` `subject`) | Evet: `removed` kaynakta olmalı ve karar kaydında bulunmalı |
+| `kind`, `critical`, `endpoint`, `direction` (`out`, `in`, `both`), `inbound`, `envs`, `note` | Okuyan için | Hayır; `nightshift layout system` gösterir |
+
+Sapmalar `nightshift layout check`'te `RS` uyarısıdır ([backend/rules.md](backend/rules.md)). `nightshift layout system` kaynak → infra paketi → kullanan paketler → ortam anahtarı → compose servisi zincirini ve sapmaları gösterir; dosya yoksa infra paketlerinden bir taslak basar.
 
 ---
 

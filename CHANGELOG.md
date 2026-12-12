@@ -1,5 +1,15 @@
 # Değişiklik günlüğü
 
+## 1.13.0
+
+Dış kaynak kaydı: projenin dışarıda kimle konuştuğu tek yerde ve kodla karşılaştırılarak ([#15](https://github.com/Arslanex/nightshift/issues/15)).
+
+- `arch/resources.yaml` (isteğe bağlı, insan onaylı niyet): kaynak başına `kind`, `via` (kullanan infra paketi), `env` (bağlantı anahtarları), `status: removed` ve `decision`; okuyan için `critical`, `endpoint`, `direction`, `inbound`, `envs`, `note`. Servis ve kütüphane eşlemesi yazılmaz, koddan türetilir.
+- Yeni uyarı RS (yalnız kayıt varsa): `via` paketi envanterde yok; hiçbir kaynağa bağlı olmayan infra paketi (`telemetry` hariç); bağlantı anahtarını kod okumuyor ya da `.env.example`'da yok; kaldırılan kaynağın paketi, okunan ya da örnek ortam dosyasında duran anahtarı; kaldırma kararı yazılmamış ya da karar kaydında yok; bozuk kayıt.
+- `nightshift layout system [--resource <ad>]`: kaynak → infra paketi (dış kütüphane, sürüm) → kullanan paketler → ortam anahtarı → compose servisi ve portu; kaynağa bağlı olmayan ortam anahtarları ve sapmalar. Kayıt yoksa infra paketlerinden taslak basar. Yalnız okur; bütün ajanlara açık.
+- Şekillendirme: yeni üründe init'ten sonra kartların dış servis sütunundan kayıt yazılır; keşifle bağlanan projede `layout system` taslağıyla onaylatılır; yeni dış kaynak görevden önce kayda girer.
+- Yapılmayanlar: dışa açılış kaydı (`exposure`: alan adı, kenar sunucu, yollar, canlı süreçler) ve nginx/compose karşılaştırması; `plan check`'te kayıtsız kaynak onay satırı; kaynağa bağlı olmayan ortam okuması için uyarı (`layout system` listeler; ayar anahtarlarıyla karışıp gürültü yapardı); `via` eksiğinin hataya yükselmesi.
+
 ## 1.12.0
 
 HTTP çekirdeği feature bilmez: paylaşılan güvenlik yapı taşları çekirdekte, feature kuralı yüzeyin `deps.py`'sinde; websocket kapanış kodu hata tablosundan ([#11](https://github.com/Arslanex/nightshift/issues/11)).

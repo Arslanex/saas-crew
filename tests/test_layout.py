@@ -622,6 +622,70 @@ class HttpKernel(unittest.TestCase):
         self.assertEqual([ns["close_code"](c) for c in ("orders_not_found", "boom", "unknown")], [4404, 1011, 1011])
 
 
+class Resources(unittest.TestCase):
+    """issue #15: arch/resources.yaml (niyet) kodla, örnek ortam dosyasıyla ve karar kaydıyla karşılaştırılır (RS);
+    layout system zinciri gösterir. Kayıt yoksa denetim yok."""
+
+    def setUp(self):
+        self.p = Proj(std="backend", profile="sql")
+        for name in ("mailer", "authsaas"):
+            self.p.scaffold("infra", name, "client")
+        settings = self.p.root / "src/app/config/settings.py"
+        settings.write_text(settings.read_text().replace('    log_level: str = "INFO"\n',
+                            '    log_level: str = "INFO"\n    database_url: str\n    mail_token: str = ""\n    auth_key: str = ""\n'))
+        self.p.write(".env.example", "DATABASE_URL=postgres://x\nAUTH_KEY=\n")
+        subprocess.run(["git", "init", "-q"], cwd=self.p.root, check=True)
+
+    def rs(self):
+        return sorted((w[1], w[2]) for w in self.p.check()[1] if w[0] == "RS")
+
+    def test_no_record_no_check_and_system_prints_draft(self):
+        self.assertEqual(self.rs(), [])
+        out = self.p.cli("system")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("mailer: {kind:", out.stdout)
+        self.assertNotIn("telemetry:", out.stdout)   # süreç kurulumu kaynak sayılmaz
+
+    def test_record_drift(self):
+        self.p.write("arch/resources.yaml", """resources:
+  db: {kind: postgres, via: database, env: [DATABASE_URL], critical: true}
+  mailer: {kind: email-api, via: mailer, env: [MAIL_TOKEN, MAIL_FROM]}
+  authsaas: {kind: saas-api, via: authsaas, env: [AUTH_KEY], status: removed}
+  cache: {kind: redis, via: cache, env: [redis_url], colour: red}
+""")
+        text = "\n".join(f"{a}: {b}" for a, b in self.rs())
+        for part in ("mailer: kayıttaki ortam anahtarını kod okumuyor: MAIL_FROM",
+                     "mailer: bağlantı anahtarı örnek ortam dosyasında yok: MAIL_TOKEN, MAIL_FROM",
+                     "authsaas kaldırıldı ama infra/authsaas paketi duruyor",
+                     "authsaas kaldırıldı ama kod hâlâ okuyor: AUTH_KEY (config/settings.py)",
+                     "authsaas kaldırıldı ama örnek ortam dosyasında duruyor: AUTH_KEY",
+                     "authsaas kaldırıldı ama kararı bağlı değil",
+                     "cache: bilinmeyen alan colour",
+                     "cache: env büyük harfli",
+                     "cache: via infra/cache envanterde yok"):
+            self.assertIn(part, text)
+        self.assertNotIn("db:", text)
+        self.assertNotIn("infra/authsaas: hiçbir", text)   # kaldırılan kaynağın paketi ayrıca 'bağsız' sayılmaz
+        self.assertNotIn("infra/telemetry", text)
+        self.p.write("deploy/docker/compose.development.yaml", "services:\n  postgres:\n    image: postgres:16\n    ports:\n      - \"5432:5432\"\n")
+        out = self.p.cli("system", "--resource", "db")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("compose  postgres (deploy/docker/compose.development.yaml: 5432:5432)", out.stdout)
+        self.assertIn("sapma yok", out.stdout)
+        self.assertNotEqual(self.p.cli("system", "--resource", "yok").returncode, 0)
+
+    def test_unbound_package_and_decision_link(self):
+        self.p.write("arch/resources.yaml", "resources:\n  db: {kind: postgres, via: database, env: [DATABASE_URL]}\n"
+                                            "  authsaas: {via: authsaas, status: removed, decision: kimlik}\n")
+        rs = self.rs()
+        self.assertIn(("infra/mailer", "hiçbir kaynağa bağlı değil: arch/resources.yaml'a kaynağını yaz (via: mailer) (uyarı)"), rs)
+        self.assertTrue(any("kararı arch/decisions.yaml'da yok: kimlik" in m for _, m in rs), rs)
+        self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: kimlik, choice: kendi}\n")
+        self.assertFalse(any("kararı" in m for _, m in self.rs()))
+        self.p.write("arch/resources.yaml", "resources: [db]\n")
+        self.assertEqual([m for _, m in self.rs()], ["resources bir eşleme olmalı (ad: {kind, via, env}) (uyarı)"])
+
+
 class LibRules(unittest.TestCase):
     """0.8.0 lib kuralları: L1 saflık, L2 dış paket, L3 paket kökü, LK test çifti, L4 motor katmanı, LY döngü, LT tip yolu, SZ, C2L."""
     def setUp(self):

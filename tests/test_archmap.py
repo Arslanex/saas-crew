@@ -819,6 +819,7 @@ class NightshiftIntegration(unittest.TestCase):
                                    ("tester", "nightshift layout api features/identity", True),
                                    ("reviewer", "nightshift layout find IdentityService.login", True),
                                    ("writer", "nightshift layout errors identity", True),
+                                   ("reviewer", "nightshift layout system --resource db", True),
                                    ("reviewer", "nightshift layout flow identity.identity.login --part outcomes", True),
                                    ("tester", "nightshift layout flow login", True),
                                    ("reviewer", "nightshift layout audit billing --details", True),

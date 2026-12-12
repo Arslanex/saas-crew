@@ -300,6 +300,47 @@ def archfacts():
     return _ARCHFACTS
 
 
+_RESOURCES = None
+
+
+def resources():
+    """Dış kaynak kaydı (arch/resources.yaml, issue #15)."""
+    global _RESOURCES
+    if _RESOURCES is None:
+        loader = importlib.machinery.SourceFileLoader("nightshift_resources", str(PKG / "scripts" / "resources.py"))
+        spec = importlib.util.spec_from_loader("nightshift_resources", loader)
+        _RESOURCES = importlib.util.module_from_spec(spec)
+        loader.exec_module(_RESOURCES)
+    return _RESOURCES
+
+
+def resource_inputs(cfg: Cfg, files: dict[str, str]):
+    """Kayıt ve karşılaştırılacak kanıt: (kayıt, okuma hatası, kodun ortam anahtarları, örnek ortam anahtarları, örnek var mı)."""
+    rs, dm = resources(), deploymap()
+    rows, bad = rs.read(cfg.project, NIGHTSHIFT.parse_yaml)
+    env_files = dm._walk(cfg.project)["env"]
+    return rows, bad, rs.code_env(files, dm.env_reads), rs.example_env(cfg.project, env_files), bool(env_files)
+
+
+def resource_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
+    """RS (issue #15, uyarı): arch/resources.yaml varsa kodla, örnek ortam dosyasıyla ve karar kaydıyla karşılaştırılır."""
+    rs = resources()
+    if not (cfg.project / rs.FILE).is_file():
+        return []
+    rows, bad, code, example, has_example = resource_inputs(cfg, files)
+    if bad:
+        return [("RS", rs.FILE, f"{bad} (uyarı)")]
+    decisions, _ = NIGHTSHIFT.read_decisions_file(cfg.project / "arch/decisions.yaml")
+    return rs.warnings(rows, cfg.inventory.get("infra", []), code, example, has_example,
+                       {str(d.get("subject")) for d in decisions})
+
+
+def compose_services(project: Path) -> list[tuple[str, dict]]:
+    dm = deploymap()
+    paths = sorted((project / dm.ROOT / "docker").glob("compose*.y*ml")) + sorted(project.glob("*compose*.y*ml"))
+    return [(p.relative_to(project).as_posix(), sv) for p in paths for sv in dm.services_in(p.read_text(encoding="utf-8", errors="replace"))]
+
+
 _UIMAP = None
 
 
@@ -1418,7 +1459,7 @@ def raw_check(project: Path) -> tuple[Cfg, list[Violation], list[Violation]]:
         ten, ten_bad = tenancy(cfg.project)
         me, mw = migration_warnings(files, outside_migrations(cfg), ten, deploymap().roles_defined(cfg.project))
         errors += me
-        w2 = w2 + cw + mw + engine_warnings(files) + core_warnings(cfg, files) + client_warnings(cfg, files) + ([("MG", "arch/decisions.yaml", f"{ten_bad} (uyarı)")] if ten_bad else [])
+        w2 = w2 + cw + mw + engine_warnings(files) + core_warnings(cfg, files) + client_warnings(cfg, files) + resource_warnings(cfg, files) + ([("MG", "arch/decisions.yaml", f"{ten_bad} (uyarı)")] if ten_bad else [])
         am = archmap()
         proj = am.Project(cfg, rels)
         errors += proj.contradictions() + am.owns_violations(cfg, proj.idx)
@@ -2408,6 +2449,19 @@ def code_command(project: Path, args) -> int:
         if args.cmd == "flow":
             say("\n".join(am.flow_view(proj, args.target, args.part)))
             return 0
+        if args.cmd == "system":   # issue #15: dış kaynaklar
+            files = {r: (cfg.src / cfg.real(r)).read_text(encoding="utf-8", errors="replace") for r in list_files(cfg)}
+            rows, bad, code, example, _ = resource_inputs(cfg, files)
+            if bad:
+                raise LayoutError(f"{resources().FILE}: {bad}")
+            af, used = archfacts(), proj.graph()[1]
+            try:
+                say("\n".join(resources().view(rows, args.resource, cfg.inventory.get("infra", []), used,
+                                                lambda pkg: [af.with_version(proj, e) for e in af._externals(proj, pkg)],
+                                                code, example, compose_services(cfg.project), resource_warnings(cfg, files))))
+            except ValueError as exc:
+                raise LayoutError(str(exc)) from None
+            return 0
         if args.cmd in ("api", "find", "errors"):
             feats = cfg.inventory.get("features", [])
             if args.cmd == "errors" and args.target.removeprefix("features/") not in feats:
@@ -2827,6 +2881,8 @@ def main(argv: list[str], project: Path) -> int:
     b.add_argument("--accept-growth", action="store_true", help="listeyi büyüt (insan kararı)")
     b.add_argument("--list", action="store_true", help="yazmadan listele: kural ve pakete göre sayılar")
     b.add_argument("--details", action="store_true", help="--list ile: her kaydı tek tek bas")
+    sy = sub.add_parser("system", help="dış kaynaklar (arch/resources.yaml): kaynak → infra paketi → kullananlar → ortam anahtarı → compose; sapmalar. Yazmaz")
+    sy.add_argument("--resource", metavar="AD", help="yalnız bu kaynak")
     i = sub.add_parser("init", help="architecture.yaml kur")
     i.add_argument("standard")
     i.add_argument("--profile")
@@ -2909,7 +2965,7 @@ def main(argv: list[str], project: Path) -> int:
                     print(f"not: dağıtım kuralları ({', '.join(dep)}) tabana girmez (deploy bloğu bir tercihtir). Düzeltmek: "
                           "nightshift layout deploy taşıma önerilerini ayrı bir dağıtım işinde uygula (nightshift:deployer)")
             return 1 if errors else 0
-        if args.cmd in ("anchor", "flow", "verify", "plan", "impact", "api", "find", "errors"):
+        if args.cmd in ("anchor", "flow", "verify", "plan", "impact", "api", "find", "errors", "system"):
             return code_command(project, args)
         if args.cmd == "audit":
             cfg = load(project)
