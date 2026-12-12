@@ -219,7 +219,7 @@ exceptions:
 ```text
 HATA   [B2] src/app/lib/pricing/engine.py: lib paketleri birbirini import etmez: pricing -> refunds
 HATA   [B2] src/app/interface/webhooks/providers/stripe.py: interface paketleri birbirini import etmez: webhooks -> admin
-uyarı  [B2] src/app/interface/http/deps.py: çekirdek interface/http feature bilmez: features/identity. Teknik doğrulama interface/http/security/'de core tipini döner; feature kuralı yüzeyin deps.py'sinde servisi çağırır (uyarı)
+uyarı  [B2] src/app/interface/http/deps.py: çekirdek interface/http feature bilmez: features/identity. Feature'a bağlı bağımlılığı (caller gibi) yüzeyin deps.py'sine taşı (ör. interface/api/deps.py); teknik parça interface/http/security/'de (uyarı)
 ```
 
 ✓ Ortak kavramı her lib paketi kendi dilinde tanımlar, feature çevirir; kavram tek alanınsa iki paket birleşir (karar `arch/decisions.yaml`). Yüzeyler arası ortaklık `interface/http` çekirdeğine ya da servise iner.

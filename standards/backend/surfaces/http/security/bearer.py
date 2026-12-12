@@ -1,7 +1,10 @@
-"""Authorization başlığından taşıyıcı jetonu okur; jetonu doğrulamak yüzeyin işidir (deps.py)."""
+"""Authorization başlığından taşıyıcı jetonu okur; jetonu doğrulamak yüzeyin işidir (deps.py, kimlik servisi)."""
 
 
 def bearer(header: str | None) -> str | None:
-    """'Bearer <jeton>' -> jeton; başlık yoksa ya da biçim farklıysa None."""
+    """'Bearer <jeton>' -> jeton; başlık yoksa, şema farklıysa ya da jeton boşluk içeriyorsa None."""
     scheme, _, token = (header or "").strip().partition(" ")
-    return (token.strip() or None) if scheme.lower() == "bearer" else None
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token or any(ch.isspace() for ch in token):
+        return None
+    return token

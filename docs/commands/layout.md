@@ -1132,9 +1132,13 @@ src/app/interface/http/deps.py
 src/app/interface/http/errors.py
 src/app/interface/http/middleware/__init__.py
 src/app/interface/http/middleware/request_id.py
+src/app/interface/http/security/__init__.py
+src/app/interface/http/security/bearer.py
+src/app/interface/http/security/signature.py
 src/app/interface/http/server.py
 src/app/interface/api/__init__.py
 src/app/interface/api/app.py
+src/app/interface/api/deps.py
 src/app/interface/api/routes/__init__.py
 tests/conftest.py (testler kaynak ağacının aynası: tests/<grup>/<katman>/<paket>/)
 arch/decisions.yaml

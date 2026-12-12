@@ -40,7 +40,7 @@ Bir ara katman ya da uç (`interface/*`) dış bir sisteme gitmek zorunda kalır
 infra/<sağlayıcı>          belgeyi doğrular, ham sonucu döner (iş kuralı yok)
 features/<ad>/service.py   XService.authenticate(token) -> kimlik (*Out) ya da hata kodu; kuralı burada (rol, durum)
 bootstrap.py               servisi bir kez kurar, yüzeye verir
-interface/<yüzey>/deps.py  yalnız servisi çağırır (FastAPI Depends); hata kodunu tek tablodan HTTP durumuna çevirir
+interface/<yüzey>/deps.py  (api, admin) yalnız servisi çağırır (FastAPI Depends); hata kodunu tek tablodan HTTP durumuna çevirir
 ```
 
 Paketi yalnız `bootstrap` kurup yüzeye verirse B5 hatası çıkar: sağlayıcı iş kuralını atlayıp yüzeye sızmış olur. `deps.py` ortak kayıt dosyasıdır: her görev kendi bağımlılığını sona ekler, var olan satırı değiştirmez. Kimlik doğrulamanın dalları (geçersiz, süresi dolmuş, askıda) o servisin akışında yazılır ve testlenir; her uç tekrar yazmaz. Hangi feature'a konacağı: kimliğin sahibi olan (kişiler, hesaplar); yoksa küçük bir `features/auth` açılır.

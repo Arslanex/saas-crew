@@ -49,7 +49,7 @@ Başka dosya ya da klasör açılamaz:
 interface/<yüzey>/
 ├── __init__.py             amaç; dışa yalnız surface (events: dispatch, cli: run)
 ├── app.py                  PREFIX, MIDDLEWARE = [...], HANDLERS = [...]; tek giriş
-├── deps.py                 (api, admin, realtime) yüzeye özel Depends: caller, rol; feature servisini çağırır
+├── deps.py                 (api, admin) yüzeye özel Depends: caller, rol; feature servisini çağırır
 ├── middleware/<ad>.py      yalnız bu yüzeyin zinciri (cli'de yok)
 └── <işleyiciler>/<ad>.py   ince: girdi al, servisi çağır, dön
 ```
@@ -84,12 +84,14 @@ Klasörde kardeş dururlar ama çalışırken tek HTTP uygulamasıdır: çekirde
 istek ─► interface/http (kök uygulama: çekirdek zinciri, /health, hata tablosu)
             ├─ /v1        ─► interface/api       (yüzey zinciri ─► routes/)
             ├─ /webhooks  ─► interface/webhooks  (yüzey zinciri ─► providers/)
-            ├─ /realtime  ─► interface/realtime  (el sıkışmada zincir ─► channels/)
+            ├─ /realtime  ─► interface/realtime  (el sıkışmada yüzey zinciri ─► channels/)
+            ├─ /mcp       ─► interface/mcp       (yüzey zinciri ─► handlers/)
             └─ /admin     ─► interface/admin     (yüzey zinciri ─► routes/)
 ```
 
 - Yüzey yalnız çekirdeği (ve onun `security/` yapı taşlarını) kullanır; kardeş yüzeyi import etmez (B2).
-- Çekirdek yüzey de feature de bilmez. Kimlik doğrulamanın teknik parçası (jeton okuma, imza doğrulama) `http/security/`'dedir ve core tipini döner. "Oturum geçerli mi, hesap askıda mı" gibi feature kuralı yüzeyin `deps.py`'sinde servisi çağırarak uygulanır. Çekirdekten feature import'u B2 uyarısıdır.
+- Çekirdek yüzey de feature de bilmez. Kimlik doğrulamanın teknik parçası (`security/bearer.py` jeton okuma, `security/signature.py` HMAC doğrulama) `http/security/`'dedir ve çözdüğü değeri döner. "Oturum geçerli mi, hesap askıda mı" gibi feature kuralı yüzeyin `deps.py`'sinde (api, admin) servisi çağırarak uygulanır. Çekirdekten feature import'u B2 uyarısıdır.
+- İki yüzey aynı `caller`'ı paylaşamaz (yüzeyler birbirini import etmez): teknik kısım `security/`'de, kural kimlik servisinde olduğu için her yüzeyde yinelenen yalnız birkaç satırlık ince sarmalayıcıdır. admin'in kimliği zaten farklıdır (SSO, rol).
 - `cli` ve `events` HTTP değildir: aynı düzeyde dururlar ama çekirdeğe bağlanmazlar.
 
 ## İşleyici sözleşmesi: ince
@@ -193,11 +195,11 @@ STATUS: dict[str, int] = {
 }
 ```
 
-Gövde her yüzeyde aynıdır: `{"error": "<kod>"}`. Websocket bağlantısı da aynı tablodan kapanır: `close_code(kod)` = 4000 + HTTP durumu (`4404`, `4403`); tabloda olmayan ya da 5xx kod `1011`. İstek doğrulama hatası da aynı gövdeyi kullanır: `{"error": "validation", "fields": [...]}` (422); gelen değer gövdeye konmaz, kişisel veri sızmasın. Tabloda olmayan kod 500 döner.
+Gövde her yüzeyde aynıdır: `{"error": "<kod>"}`. Websocket bağlantısı da aynı tablodan kapanır: kabulden sonra iş hatası `close_code(kod)` = 4000 + HTTP durumu (`4404`, `4403`) ile, tabloda olmayan ya da 5xx kod `1011` ile; neden alanı hata kodudur. Kabulden önce kapatılan bağlantıyı Starlette HTTP 403 olarak gönderir, kod istemciye ulaşmaz. İstek doğrulama hatası da aynı gövdeyi kullanır: `{"error": "validation", "fields": [...]}` (422); gelen değer gövdeye konmaz, kişisel veri sızmasın. Tabloda olmayan kod 500 döner.
 
 | Yüzey | Hata kodu nereye çevrilir |
 |---|---|
-| api, admin, webhooks, realtime, mcp | `interface/http/errors.py` `STATUS` (HTTP durumu; ws ve mcp gövdesinde `{"error": kod}`) |
+| api, admin, webhooks, realtime, mcp | `interface/http/errors.py` `STATUS` (HTTP durumu; realtime kapanış kodu `close_code`, mcp gövdesinde `{"error": kod}`) |
 | cli | `interface/cli/app.py`: kod → çıkış kodu eşlemesini şablon vermez; proje yazar (standart README'sindeki reçete). Şablon bilinmeyen komutta `SystemExit` fırlatır |
 | events, worker | kendi `app.py`/`RUNTIME`'ı: geçici hata yeniden denenir, kalıcı iş hatası denenmez ve işaretlenir |
 
@@ -211,7 +213,7 @@ Gövde her yüzeyde aynıdır: `{"error": "<kod>"}`. Websocket bağlantısı da 
 | Yüzey | `<yüzey>/app.py` `MIDDLEWARE` + `<yüzey>/middleware/` | O yüzeyin kimliği ve korumaları | api: cors, oturum, kiracı, hız sınırı; webhooks: replay, dedupe; mcp: ajan anahtarı, bütçe; admin: sso, rol, denetim |
 | Uç | `<yüzey>/deps.py` (`Depends`) | Tek uca özel koşul; feature servisini çağırır | caller, rol, kota, sahiplik |
 
-Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra. Websocket'te HTTP ara katmanı (her iki seviye) yalnız el sıkışmada koşar; mesaj başına doğrulama ve hız sınırı kanalın işidir. HTTP ara katman dosyası bir `Middleware` sınıfı taşır. HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). `nightshift layout anchor` her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
+Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra. Websocket'e yalnız `scope["type"] == "websocket"`'i kendisi ele alan ara katman dokunur, o da yalnız el sıkışmada: şablondaki çekirdek zinciri (`request_id`) websocket'i geçirir. realtime'ın kimliği ve Origin denetimi (siteler arası websocket ele geçirmeye karşı) yüzeyin kendi ara katmanıdır; mesaj başına doğrulama ve hız sınırı kanalın işidir. HTTP ara katman dosyası bir `Middleware` sınıfı taşır. HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). `nightshift layout anchor` her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
 
 ### Kimlik zinciri
 

@@ -1,4 +1,5 @@
 """nightshift layout testleri. Çalıştır: python3 -m unittest discover tests"""
+import ast
 import importlib.machinery
 import importlib.util
 import json
@@ -585,6 +586,8 @@ class HttpKernel(unittest.TestCase):
         for f in ("security/__init__.py", "security/bearer.py", "security/signature.py"):
             self.assertTrue((p.root / "src/app/interface/http" / f).is_file(), f)
         self.assertTrue((p.root / "src/app/interface/api/deps.py").is_file())
+        lay.scaffold(p.root, "interface", "admin", None, "first")
+        self.assertTrue((p.root / "src/app/interface/admin/deps.py").is_file())
         p.scaffold("features", "identity", "flat")
         imp = "from app.features.identity import IdentityService\n"
         p.write("src/app/interface/api/deps.py", imp)   # yüzey: serbest
@@ -592,8 +595,10 @@ class HttpKernel(unittest.TestCase):
         self.assertFalse([e for e in errors if e[0] in ("A4", "B2")], errors)
         self.assertFalse([w for w in warns if w[0] == "B2"], warns)
         p.write("src/app/interface/http/security/bearer.py", imp)
+        p.write("src/app/interface/http/middleware/audit.py", imp)
         b2 = [w for w in p.check()[1] if w[0] == "B2"]
-        self.assertEqual([w[1] for w in b2], ["interface/http/security/bearer.py"], b2)
+        self.assertEqual(sorted(w[1] for w in b2), ["interface/http/middleware/audit.py", "interface/http/security/bearer.py"], b2)
+        self.assertIn("interface/api/deps.py", b2[0][2])
 
     def test_security_and_close_code_templates(self):
         base = PKG / "standards/backend/surfaces/http"
@@ -602,7 +607,7 @@ class HttpKernel(unittest.TestCase):
         exec((base / "security/signature.py").read_text(encoding="utf-8"), ns)
         bearer, valid = ns["bearer"], ns["valid_hmac"]
         self.assertEqual(bearer("Bearer abc"), "abc")
-        for bad in (None, "", "Basic abc", "Bearer ", "Bearer"):
+        for bad in (None, "", "Basic abc", "Bearer ", "Bearer", "Bearer a b"):
             self.assertIsNone(bearer(bad), bad)
         import hashlib
         import hmac
@@ -610,10 +615,10 @@ class HttpKernel(unittest.TestCase):
         self.assertTrue(valid(b"k", b"body", sig) and valid(b"k", b"body", "sha256=" + sig.upper()))
         for args in ((b"k", b"x", sig), (b"", b"body", sig), (b"k", b"body", None), (b"k", b"body", "ğ")):
             self.assertFalse(valid(*args), args)
-        text = (base / "errors.py").read_text(encoding="utf-8")
-        src = text[text.index("def close_code"):text.index("def install")]
+        tree = ast.parse((base / "errors.py").read_text(encoding="utf-8"))
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "close_code")
         ns = {"STATUS": {"orders_not_found": 404, "boom": 503}}
-        exec(src, ns)
+        exec(compile(ast.Module([fn], []), "errors.py", "exec"), ns)
         self.assertEqual([ns["close_code"](c) for c in ("orders_not_found", "boom", "unknown")], [4404, 1011, 1011])
 
 

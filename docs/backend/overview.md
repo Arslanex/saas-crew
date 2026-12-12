@@ -186,8 +186,8 @@ src/app/
 │   ├── orders/                schema.py, service.py, errors.py   düz feature
 │   └── billing/               wiring.py, adapters.py, errors.py, billing/service.py   motor kullanan feature
 ├── interface/
-│   ├── http/                  server.py, errors.py, deps.py, middleware/   taşıma çekirdeği
-│   ├── api/                   app.py, routes/
+│   ├── http/                  server.py, errors.py, deps.py, middleware/, security/   taşıma çekirdeği
+│   ├── api/                   app.py, deps.py, routes/
 │   └── webhooks/              app.py, providers/
 └── worker/                    app.py, kinds.py, schedules.py, runtime/
 tests/

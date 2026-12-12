@@ -1,3 +1,3 @@
-"""Yüzeylerin paylaştığı teknik kimlik doğrulama yapı taşları: taşıyıcı jeton, HMAC imza (oturum çerezi gibi).
-Feature bilmez: çözdüğünü döner ya da core tipine (Actor) çevirir. "Oturum geçerli mi, üye pasif mi" gibi kural
-yüzeyin deps.py'sinde feature servisini çağırarak uygulanır (nightshift layout B2)."""
+"""Yüzeylerin paylaştığı teknik kimlik doğrulama yapı taşları: taşıyıcı jeton okuma (bearer), HMAC imza (signature).
+Feature bilmez; çözdüğü değeri döner. "Oturum geçerli mi, hesap askıda mı" kuralı yüzeyin deps.py'sinde feature
+servisini çağırarak uygulanır (nightshift layout B2)."""

@@ -72,7 +72,7 @@ HATA   [C1] src/app/interface/api/deps.py: kiracı istemcinin başlığından al
 ```python
 # interface/api/deps.py
 async def caller(request: Request, c: Container = Depends(container)) -> Actor:
-    token = request.headers.get("authorization", "").removeprefix("Bearer ")
+    token = bearer(request.headers.get("authorization"))   # interface/http/security/bearer.py
     who = await c.identity.authenticate(token)          # kimlik feature'ı: jeton, askı, süre kuralları
     return Actor(id=who.id, tenant_id=who.tenant_id, roles=frozenset(who.roles))
 ```

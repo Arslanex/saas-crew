@@ -19,7 +19,7 @@ plan:                    # nightshift plan: görev kimliğinin katman kodu, katm
   registries:            # birçok görevin satır eklediği dosyalar: aynı anda açılabilir, yalnız ekleme yapılır, git union birleştirir
     - "interface/*/app.py"
     - "interface/http/errors.py"
-    - "interface/*/deps.py"        # yüzeyin uca özel bağımlılıkları (arayan kişi, rol, kota): her görev ekler
+    - "interface/*/deps.py"        # api ve admin yüzeyinin uca özel bağımlılıkları (arayan kişi, rol, kota): her görev ekler
     - "worker/kinds.py"
     - "worker/schedules.py"
     - "bootstrap.py"
@@ -75,7 +75,7 @@ units:
   interface/api:      {entry: app.py, files: [deps.py], chain: middleware, handlers: routes,    kind: http}   # deps.py: yüzeye özel bağımlılık (oturum -> feature servisi)
   interface/admin:    {entry: app.py, files: [deps.py], chain: middleware, handlers: routes,    kind: http}
   interface/webhooks: {entry: app.py, chain: middleware, handlers: providers, kind: webhook, table: EVENTS, named: provider}
-  interface/realtime: {entry: app.py, files: [deps.py], chain: middleware, handlers: channels,  kind: ws,      table: CHANNELS}
+  interface/realtime: {entry: app.py, chain: middleware, handlers: channels,  kind: ws,      table: CHANNELS}   # kimlik el sıkışmada, yüzeyin ara katmanında
   interface/mcp:      {entry: app.py, chain: middleware, handlers: handlers,  kind: tool,    table: TOOLS}
   interface/events:   {entry: app.py, chain: middleware, handlers: topics,    kind: event,   table: TOPICS}
   interface/cli:      {entry: app.py, handlers: commands, kind: cli, table: COMMANDS}

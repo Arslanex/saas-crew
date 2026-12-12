@@ -1,7 +1,9 @@
 """Canlı yüzeyin tek girişi. Her kanal dosyası channels/<feature>.py: CHANNELS = {"kanal": lambda c, params: <async iterator>}.
-HTTP ara katmanı (çekirdek ve bu yüzeyin zinciri) yalnız el sıkışmada koşar; mesaj başına doğrulama ve hız sınırı kanalın
-işidir. İş hatası (AppError) bağlantıyı hata tablosundaki koda göre kapatır (errors.close_code: 4000 + HTTP durumu)."""
-from fastapi import APIRouter, WebSocket
+Çekirdek zinciri websocket'e dokunmaz (scope "http" değil). Kimlik ve Origin denetimi bu yüzeyin ara katmanıdır: scope
+"websocket" olanı kendisi ele alır ve yalnız el sıkışmada koşar; mesaj başına doğrulama ve hız sınırı kanalın işidir.
+Bağlantı kabulden sonra kapanış koduyla kapanır (errors.close_code: 4000 + HTTP durumu); kabulden önceki kapanışı
+Starlette HTTP 403 olarak gönderir."""
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.core.errors import AppError
 from app.interface.http import Surface
@@ -21,15 +23,17 @@ router = APIRouter()
 @router.websocket("/{channel}")
 async def subscribe(ws: WebSocket, channel: str):
     stream = next((h.CHANNELS[channel] for h in HANDLERS if channel in h.CHANNELS), None)
+    await ws.accept()   # kapanış kodu istemciye ancak kabulden sonra ulaşır
     if stream is None:
-        await ws.close(code=4404)
+        await ws.close(code=4404)   # bilinmeyen kanal (tabloda kod yok: rota bulunamadı)
         return
-    await ws.accept()
     try:
         async for message in stream(ws.app.state.container, dict(ws.query_params)):
             await ws.send_json(message)
+    except WebSocketDisconnect:   # istemci ayrıldı
+        return
     except AppError as exc:
-        await ws.close(code=close_code(exc.code), reason=exc.code)
+        await ws.close(code=close_code(exc.code), reason=exc.code[:120])   # neden en çok 123 bayt
         return
     await ws.close()
 

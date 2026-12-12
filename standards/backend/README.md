@@ -84,7 +84,7 @@ hız sınırı sayacı) `infra`'yı doğrudan import edemez (B1). Kalıp hep ayn
 infra/<sağlayıcı>          belgeyi doğrular, ham sonucu döner (iş kuralı yok)
 features/<ad>/service.py   XService.authenticate(token) -> kimlik (*Out) ya da hata kodu; kuralı burada (rol, durum)
 bootstrap.py               servisi bir kez kurar, yüzeye verir
-interface/<yüzey>/deps.py  yalnız servisi çağırır (FastAPI Depends); hata kodunu tek tablodan HTTP durumuna çevirir
+interface/<yüzey>/deps.py  (api, admin) yalnız servisi çağırır (FastAPI Depends); hata kodunu tek tablodan HTTP durumuna çevirir
 ```
 
 Paketi yalnız `bootstrap` kurup yüzeye verirse B5 hatası çıkar (sağlayıcı iş kuralını atlayıp yüzeye sızmış olur).
@@ -222,7 +222,7 @@ Kinds: `features` flat | engine (engine: lib motorunu kullanan feature; `wiring.
 
 | Yüzey | Kim başlatır | Giriş dosyası | İşleyici klasörü (dosya adı) | Kayıt tablosu | Akış girişi (`arch/flows/<feature>/<kavram>.yaml`) |
 |---|---|---|---|---|---|
-| `http` | — (çekirdek) | `server.py` + `errors.py`, `deps.py` | — | `STATUS` | — |
+| `http` | — (çekirdek) | `server.py` + `errors.py`, `deps.py`, `security/` | — | `STATUS` | — |
 | `api` | tarayıcı, mobil, frontend | `app.py` (`PREFIX=/v1`) | `routes/<feature>.py` | `HANDLERS` | `POST /v1/downloads` |
 | `admin` | iç ekip paneli | `app.py` (`PREFIX=/admin`) | `routes/<feature>.py` | `HANDLERS` | `GET /admin/users` |
 | `webhooks` | ödeme, git, e-posta sağlayıcısı | `app.py` (`POST /webhooks/{provider}`) | `providers/<sağlayıcı>.py` | `EVENTS` | `webhook stripe paid` |
@@ -240,6 +240,7 @@ Her yüzey aynı şekildedir, başka dosya ya da klasör açılamaz (A4):
 interface/<yüzey>/
   __init__.py          amaç satırı; dışa yalnız `surface` (ya da dispatch/run)
   app.py               PREFIX, MIDDLEWARE = [...], HANDLERS = [...]; tek giriş
+  deps.py              (api, admin) yüzeye özel Depends: caller, rol; feature servisini çağırır
   middleware/<ad>.py   yalnız bu yüzeyin zinciri; MIDDLEWARE listesinde değilse S2
   <işleyiciler>/<ad>.py ince: girdi al, servisi çağır, dön; HANDLERS'ta değilse S3, adı feature değilse S1
 ```
@@ -254,7 +255,7 @@ Yol tek kaynaktan kurulur: yüzey `PREFIX` + router `prefix` + uç yolu. Akış 
 | Yüzey | `interface/<yüzey>/app.py` `MIDDLEWARE` + `<yüzey>/middleware/` | O yüzeyin kimliği ve korumaları | api: cors, oturum, kiracı, hız sınırı; webhooks: replay, dedupe; mcp: ajan anahtarı, bütçe |
 | Uç | `interface/<yüzey>/deps.py` (FastAPI `Depends`) | Tek uca özel koşul; feature servisini çağırır | caller, rol, kota, sahiplik |
 
-Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra; websocket'te ikisi de yalnız el sıkışmada koşar. Çekirdek feature bilmez: yüzeylerin paylaştığı teknik doğrulama (`bearer`, `signature`) `interface/http/security/`'dedir, feature kuralı yüzeyin `deps.py`'sindedir (B2 uyarısı). Websocket kapanış kodu da hata tablosundan gelir (`close_code`: 4000 + HTTP durumu). HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). Çapa (`nightshift layout anchor`) her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
+Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra. Çekirdek feature bilmez (B2 uyarısı): paylaşılan teknik doğrulama `interface/http/security/`'de, feature kuralı yüzeyin `deps.py`'sinde; websocket ve kapanış kodları için bkz. [interface.md](../../docs/backend/interface.md#ara-katman-middleware-üç-seviyededir). HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). Çapa (`nightshift layout anchor`) her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
 
 ### Küçük ve büyük dağıtım
 

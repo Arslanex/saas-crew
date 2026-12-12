@@ -659,9 +659,9 @@ def import_violations(cfg: Cfg, files: dict[str, str]) -> tuple[list[Violation],
                 if t_layer not in ((cfg.layers[s_layer] or {}).get("imports") or []):
                     errors.append(("B1", rel, f"{s_layer} -> {t_layer} import edemez: {target}"))
                 elif t_layer == "features" and s_pkg and s_pkg == (core.get("kernel") or {}).get(s_layer):   # issue #11
-                    warns.append(("B2", rel, f"çekirdek {s_layer}/{s_pkg} feature bilmez: {target}. Teknik doğrulama "
-                                             f"{s_layer}/{s_pkg}/security/'de core tipini döner; feature kuralı yüzeyin "
-                                             "deps.py'sinde servisi çağırır (uyarı)"))
+                    warns.append(("B2", rel, f"çekirdek {s_layer}/{s_pkg} feature bilmez: {target}. Feature'a bağlı "
+                                             f"bağımlılığı (caller gibi) yüzeyin deps.py'sine taşı (ör. {s_layer}/api/deps.py); "
+                                             f"teknik parça {s_layer}/{s_pkg}/security/'de (uyarı)"))
                 continue
             if t_pkg is None or t_pkg == s_pkg:
                 continue

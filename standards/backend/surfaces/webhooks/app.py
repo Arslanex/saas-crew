@@ -1,4 +1,5 @@
-"""Webhook yüzeyinin tek girişi. Her sağlayıcı providers/<sağlayıcı>.py: verify(gövde, başlıklar) -> bool,
+"""Webhook yüzeyinin tek girişi. Her sağlayıcı providers/<sağlayıcı>.py: verify(gövde, başlıklar) -> bool
+(imza karşılaştırması interface/http/security/signature.valid_hmac),
 event_type(yük) -> str, EVENTS = {"olay": lambda c, yük: c.<feature>.<metot>(yük)}. Ağır iş kuyruğa bırakılır."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 
