@@ -1,5 +1,16 @@
 # Değişiklik günlüğü
 
+## 1.10.0
+
+core projenin küçük teknik standartlarının yeri: saat, kimlik, bağlam; ayarlar açılışta, kayıt JSON ve istek kimlikli ([#14](https://github.com/Arslanex/nightshift/issues/14)).
+
+- Standart: core'a giriş için beş şart (katman importu yok, giriş-çıkış yok, teknik kavram, en az iki katman ya da her projede gerekli, seyrek değişir). Şartları sağlayan şey listede olmasa da core'a girer. İhtiyaç doğunca eklenen modüller (retry, secret, redact, pagination, values, health, idempotency) ve core'a girmeyenlerin yeri (singleton bootstrap'ta, ortam config'te, kayıt yapılandırması `infra/telemetry`'de) `standards/backend/README.md`'de.
+- İskelet core: `clock.py` (zaman standardı: `Clock`, `SystemClock`, saat dilimi farkında UTC, ISO "Z"), `ids.py` (`new_id()`, zaman sıralı UUIDv7), `context.py` (istek ve iş bağlamı, contextvars), `errors.py`'de sağlayıcı hata ailesi (`ProviderError`, `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`). Olay zarfı kimliği `new_id`, correlation ve causation varsayılanı bağlamdan.
+- config: `Settings.from_env()` ortamı açılışta bir kez okur; eksik ya da boş zorunlu değişkenlerin hepsi tek hatada. `bootstrap.start()` ayarları yükler ve kaydı yapılandırır; `main.py` onu çağırır.
+- Kayıt: yeni projeler `infra/telemetry` ile gelir (satır başına JSON, bağlamdaki istek ve correlation kimliği). İstek kimliği ara katmanı bağlamı doldurur, çöken isteği istek kimliğiyle kaydeder; uvicorn `log_config=None` ile aynı JSON'a akar. Var olan projede `layout scaffold infra telemetry --kind telemetry` paketi (ve yoksa `core/context.py`'yi) yazar.
+- Yeni denetim CR (uyarı): config, bootstrap ve main dışında ortam okuma; `core/clock.py` ya da `core/ids.py` varken doğrudan `datetime.now`/`uuid4` (model varsayılanı dahil); süreç girişi olup hiç kayıt yapılandırma çağrısı olmaması.
+- Yapılmayanlar: koşullu modüllerin iskeleti (`scaffold core <ad>`; var olan proje `clock.py` ve `ids.py`'yi şablondan kopyalar), `layout anchor core`, core modülü kullanıcı sayımı ve iş kavramı kokusu, maskeleme filtresi, isteğe bağlı ayarların "kapalı" raporu, worker iskeletinde bağlam yazımı, Retry-After ayrıştırması (#13), CR'nin hataya çıkması.
+
 ## 1.9.0
 
 RLS kuralları kiracı modelini bilir; uygulama rolüyle RLS testi iskelette ([#12](https://github.com/Arslanex/nightshift/issues/12), [#10](https://github.com/Arslanex/nightshift/issues/10)).

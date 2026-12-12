@@ -1852,7 +1852,8 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
         shutil.copyfile(STANDARDS / "backend" / "template" / "src" / "core" / "context.py", ctx)
         made.append(ctx.relative_to(project).as_posix())
     if kind == "telemetry":
-        made.append("sonra: bootstrap'ta süreç başında bir kez configure_logging(settings.log_level) çağır (docs/backend/core.md \"Kayıt\")")
+        made.append("sonra: bootstrap'ta süreç başında bir kez configure_logging() çağır; düzey ayardan gelecekse Settings'e "
+                    "log_level ekle (docs/backend/core.md \"Kayıt\")")
     if not purpose and any(PURPOSE in b for b in files.values()):
         made.append(f"not: {layer}/{name}/__init__ amaç satırı yer tutucu; doldurulana kadar check D1 der (--purpose \"<tek cümle>\")")
     flows = project / FLOWS_DIR / name / f"{name}.yaml"
