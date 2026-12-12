@@ -17,7 +17,11 @@ def read(project: Path, parse) -> tuple[dict | None, str | None]:
     path = project / FILE
     if not path.is_file():
         return None, None
-    text = re.sub(r"\A(\s*#[^\n]*\n)*\s*---[ \t]*\n", "", path.read_text(encoding="utf-8-sig"))   # BOM ve belge işareti
+    try:
+        raw = path.read_text(encoding="utf-8-sig")   # BOM soyulur
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"okunamadı: {exc}"
+    text = re.sub(r"\A(\s*#[^\n]*\n)*\s*---[ \t]*\n", "", raw)   # belge işareti
     if len(re.findall(r"(?m)^resources\s*:", text)) > 1:   # okuyucu yalnız sonuncuyu görür
         return None, "resources anahtarı birden çok kez yazılmış; tek resources: altında birleştir"
     twice = duplicates(text)
@@ -26,7 +30,8 @@ def read(project: Path, parse) -> tuple[dict | None, str | None]:
     try:
         data = parse(text)
     except Exception as exc:  # noqa: BLE001
-        broken = any(ln.count("{") > ln.count("}") for ln in text.splitlines())   # satır kıran akış eşlemesi
+        code = [ln.split(" #")[0] for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+        broken = any(ln.count("{") > ln.count("}") for ln in code)   # satır kıran akış eşlemesi
         hint = " (akış eşlemesi {...} tek satırda yazılır)" if broken else ""
         return None, f"okunamadı: {exc}{hint}"
     if data is None:

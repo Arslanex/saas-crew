@@ -718,6 +718,10 @@ class Resources(unittest.TestCase):
         self.assertTrue(any("tek satırda yazılır" in m for _, m in self.rs()))
         (self.p.root / "arch/resources.yaml").write_text("\ufeffresources:\n  db: {via: database}\n", encoding="utf-8")
         self.assertFalse(any("infra/database" in w for w, _ in self.rs()))   # BOM'lu kayıt okunur
+        (self.p.root / "arch/resources.yaml").write_bytes(b"resources:\n  db: {via: database, note: \"caf\xe9\"}\n")
+        self.assertTrue(any("okunamadı" in m for _, m in self.rs()))   # UTF-8 dışı bayt check'i düşürmez
+        self.p.write("arch/resources.yaml", "# eski {not\nresources:\n  db: {via: database}\n   bad: x\n")
+        self.assertFalse(any("tek satırda" in m for _, m in self.rs()))   # yorumdaki { ipucu doğurmaz
         self.p.write("arch/resources.yaml", "---\nresources:\n  mail: {kind: email-api, via: [mailer]}\n  db: {via: database, env: [DATABASE_URL]}\n"
                                             "  authsaas: {via: authsaas, status: removed, decision: kimlik}\n")
         self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: kimlik, choice: kendi, status: Superseded}\n")
