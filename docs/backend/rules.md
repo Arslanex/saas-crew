@@ -142,7 +142,7 @@ HATA   [A3] src/app/features/orders: zorunlu dosya yok: __init__.py
 
 ### A4: profil ve birim şekli
 
-**Ne denetler.** (1) Profilin veri paketi kapalı bir dosya kümesi taşır: SQL `infra/database` (`__init__.py, engine.py, uow.py, rls.py, base.py, notify.py, models/*.py, repos/*.py, migrations/*.py, migrations/versions/*.py`; `engine.py` ve `uow.py` zorunlu), NoSQL `infra/store` (`__init__.py, client.py, indexes.py, tenant.py, outbox.py, leases.py, collections/*.py, repos/*.py`; `client.py`, `indexes.py`, `tenant.py` zorunlu). (2) Her yüzey ve `worker` tek giriş dosyası, sabit klasörler ve tek seviye taşır. (3) NoSQL'de `**/migrations/**`, `**/alembic/**`, `infra/**/models/**` yasak yoldur.
+**Ne denetler.** (1) Profilin veri paketi kapalı bir dosya kümesi taşır: SQL `infra/database` (`__init__.py, engine.py, uow.py, rls.py, base.py, notify.py, models/*.py, repos/*.py, migrations/*.py, migrations/versions/*.py`; `engine.py` ve `uow.py` zorunlu), NoSQL `infra/store` (`__init__.py, client.py, indexes.py, tenant.py, outbox.py, leases.py, collections/*.py, repos/*.py`; `client.py`, `indexes.py`, `tenant.py` zorunlu). (2) Her yüzey ve `worker` tek giriş dosyası, sabit klasörler ve tek seviye taşır. (3) NoSQL'de `**/migrations/**`, `**/alembic/**`, `infra/**/models/**` yasak yoldur. (4) Uyarı: veri paketi ve `telemetry` dışındaki infra paketi istemci şeklini taşır (`__init__.py, errors.py, types.py, parse.py, credentials.py, verify.py, client.py`; `client.py` zorunlu) ve paket içinde `errors → types → parse → credentials → verify → client` yönünde import eder ([infra.md](infra.md#client)).
 
 **Neden.** Profilin yapısı bütün projelerde aynı kalsın; yüzeyin açtığı her şey `app.py`'de görünsün.
 
@@ -152,6 +152,7 @@ HATA   [A3] src/app/features/orders: zorunlu dosya yok: __init__.py
 HATA   [A4] src/app/infra/database/cache.py: infra/database yalnız şunları taşır: __init__.py, engine.py, uow.py, rls.py, base.py, notify.py, models/*.py, repos/*.py, migrations/*.py, migrations/versions/*.py
 HATA   [A4] src/app/interface/api/middleware.py: interface/api yalnız şunları taşır: __init__.py, app.py, middleware/*.py, routes/*.py
 HATA   [A4] src/app/infra/database: zorunlu dosya yok: uow.py
+uyarı  [A4] src/app/infra/mailer/helpers.py: istemci paketi yalnız şu dosyaları taşır: __init__.py, errors.py, types.py, parse.py, credentials.py, verify.py, client.py; bu içerik bir role taşınır (docs/backend/infra.md "İstemci şekli") (uyarı)
 ```
 
 ✓ Önbellek ayrı infra paketidir (`infra/cache/`); ara katman `middleware/cors.py` içindedir ve `app.py`'de listelenir.
@@ -424,12 +425,14 @@ HATA   [C6] src/app/features/orders/service.py: satır 16: global durum; nesneyi
 
 ### CR: core standartları
 
-**Ne denetler.** Üç uyarı:
+**Ne denetler.** Beş uyarı:
 - Ortam değişkeni `config` dışında okunuyor (`os.environ`, `os.getenv`); `bootstrap.py` ve `main.py` sayılmaz, `lib` L1'dir. core da sayılır (giriş ölçütü: core ortam okumaz).
 - `core/clock.py` varken başka bir dosyada (`core/clock.py` dışında) `datetime.now()`, `datetime.utcnow()` ya da `date.today()`; `core/ids.py` varken `uuid4()` ya da `uuid1()`. Model varsayılanı olarak verilmesi de sayılır (`default_factory=uuid4`, `default=datetime.utcnow`). `time.time()` sayılmaz (süre ölçümünde meşru). Dosya başına ilk satır bildirilir.
 - `bootstrap.py` ya da `main.py` var ama hiçbir yerde kayıt yapılandırma **çağrısı** yok (`basicConfig`, `dictConfig`, `fileConfig`, `configure_logging`, `structlog.configure`; tanım ve import sayılmaz).
+- İstemci paketinde `Exception`, `RuntimeError`, `ConnectionError` gibi yerleşik hatadan doğrudan türeyen sınıf: sağlayıcı hatası `core.errors` ailesinden türer.
+- İki ya da daha çok infra paketinde aynı gövdeli (en az üç deyim) modül düzeyi özel yardımcı (`_ad`): ortak teknik parça core'a taşınır (Retry-After için `core.retry`).
 
-**Neden.** Ayar tek yerde ve açılışta doğrulanmazsa eksik değişken ya beklenmedik yerde çöker ya hiç görünmez. Saat ve kimlik tek yerden gelmezse zaman testte sabitlenemez, kimlikler sırasız kalır. Kayıt yapılandırılmazsa satırlar WARNING düzeyinde düz metindir ve istek kimliği taşımaz. Var olan projeleri kırmamak için uyarıdır.
+**Neden.** Ayar tek yerde ve açılışta doğrulanmazsa eksik değişken ya beklenmedik yerde çöker ya hiç görünmez. Saat ve kimlik tek yerden gelmezse zaman testte sabitlenemez, kimlikler sırasız kalır. Kayıt yapılandırılmazsa satırlar WARNING düzeyinde düz metindir ve istek kimliği taşımaz. Her istemci kendi hata ağacını ve yardımcısını yazarsa feature her sağlayıcıyı ayrı yakalar, bir kopyada düzeltilen hata ötekilerde kalır. Var olan projeleri kırmamak için uyarıdır.
 
 ```text
 uyarı  [CR] src/app/features/orders/service.py: ortam değişkeni config dışında okunuyor; Settings'e alan ekle, bootstrap değeri verir (uyarı)
@@ -730,7 +733,7 @@ uyarı  [HP] src/app/features/orders/helpers.py: lonely: 1 kullanıcı; tek kull
 
 ### SZ: büyüyen dosya
 
-**Ne denetler.** `features/**/service.py` ve her lib modülü 400 **kod satırını** geçerse (boş satır, yalnız yorum taşıyan satır ve docstring sayılmaz).
+**Ne denetler.** `features/**/service.py` ve her lib modülü 400, infra istemci modülü 200 **kod satırını** geçerse (boş satır, yalnız yorum taşıyan satır ve docstring sayılmaz).
 
 **Neden.** 400 bir inceleme eşiğidir: dosya birden çok kavramı taşıyor olabilir.
 
@@ -742,7 +745,7 @@ uyarı  [SZ] src/app/lib/refunds/big.py: 410 kod satırı (sınır 400): konu mo
 
 (Servis için: `… (sınır 400): saf kararı lib'e taşı, dış çağrılı uzun metodu loading.py/saving.py'ye böl ya da kavrama göre alt paket aç; kardeş dosya açma (uyarı)`.)
 
-**Düzeltme.** Servis: önce saf kararı `lib`'e taşıyın, sonra `loading.py`/`saving.py`, sonra kavram alt paketi ([features.md](features.md#servicepy-büyüdü-çare-sırası-sz-uyarısı)). lib: konu modülüne ya da aşamaya bölün. Kardeş `ticket_service.py` açmayın (A2).
+**Düzeltme.** Servis: önce saf kararı `lib`'e taşıyın, sonra `loading.py`/`saving.py`, sonra kavram alt paketi ([features.md](features.md#servicepy-büyüdü-çare-sırası-sz-uyarısı)). lib: konu modülüne ya da aşamaya bölün. infra istemcisi: rol dosyalarına bölün (hatalar `errors.py`, yanıt çevirme `parse.py`, kimlik doğrulama `credentials.py`; [infra.md](infra.md#client)). Kardeş `ticket_service.py` açmayın (A2).
 
 ### CY: servis döngüsü
 

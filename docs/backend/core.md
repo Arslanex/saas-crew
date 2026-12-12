@@ -32,6 +32,7 @@ core/
 ├── events.py        Event: feature'lar arası olay zarfı (id: new_id)
 ├── clock.py         zaman standardı: Clock, SystemClock, to_iso, from_iso
 ├── ids.py           new_id(): zaman sıralı UUIDv7
+├── retry.py         retry_after(): Retry-After başlığından bekleme süresi
 └── context.py       Context, current(), bound(...): istek ve iş bağlamı
 ```
 
@@ -80,6 +81,10 @@ Servisler ve depolar zamanı constructor'dan aldıkları `Clock`'tan alır (`sel
 ### Kimlik (ids)
 
 `new_id()` zaman sıralı UUIDv7 üretir (RFC 9562): indekste yan yana düşer; sıra milisaniye çözünürlüğündedir. Model varsayılanları, depolar ve olay zarfı bunu kullanır; `core/ids.py` varken başka yerde `uuid4()` çağrısı ya da `default_factory=uuid4` gibi model varsayılanı CR uyarısıdır.
+
+### Retry-After (retry)
+
+`retry_after(değer, now, cap=None)` sağlayıcının `Retry-After` başlığını saniyeye çevirir (RFC 9110): sayı (`"120"`) ya da HTTP tarihi. Boş, okunamayan, negatif ya da ondalıklı değer `None`, geçmiş tarih `0` döner; `cap` üst sınırdır. Saf fonksiyondur, saat argümanla gelir. Bir infra istemcisi hız sınırında `RateLimited(provider, retry_after=retry_after(başlık, clock.now()))` yükseltir; ayrıştırıcı her istemcide yeniden yazılmaz ([infra.md](infra.md#client) "İstemci şekli"). Eski projede ilk istemci iskeleti (`layout scaffold infra <ad>`) dosyayı `core/`'a kopyalar.
 
 ### Bağlam (context)
 

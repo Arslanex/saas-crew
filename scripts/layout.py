@@ -930,6 +930,97 @@ def core_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
     return out
 
 
+PLAIN_ERRORS = {"Exception", "BaseException", "RuntimeError", "ValueError", "OSError", "IOError", "ConnectionError",
+                "TimeoutError", "LookupError", "KeyError", "PermissionError"}
+
+
+def _local_targets(tree: ast.AST, pkg: str) -> set[str]:
+    """Modülün aynı infra paketinden içe aldığı dosyalar (from .client import X, from app.infra.<pkg>.client import X)."""
+    out: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            if n.level == 1:
+                out |= {f"{n.module.split('.')[0]}.py"} if n.module else {f"{a.name}.py" for a in n.names}
+                continue
+            mods = [n.module or ""] if n.level == 0 else []
+        elif isinstance(n, ast.Import):
+            mods = [a.name for a in n.names]
+        else:
+            continue
+        for mod in mods:
+            parts = mod.split(".")
+            for i in range(len(parts) - 2):
+                if parts[i] == "infra" and parts[i + 1] == pkg:
+                    out.add(f"{parts[i + 2]}.py")
+            if len(parts) >= 2 and parts[-2] == "infra" and parts[-1] == pkg and isinstance(n, ast.ImportFrom):
+                out |= {f"{a.name}.py" for a in n.names}
+    return out
+
+
+def client_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
+    """İstemci şekli (issue #13, uyarı). Veri paketi ve süreç kurulumu dışındaki infra paketi core.yaml client_shape'e
+    uyar: dosya başına tek rol (A4), paket içi içe alma sırası (A4), modül boyu (SZ); sağlayıcı hatası core.errors
+    ailesinden türer (CR). Bütün infra'da aynı gövdeli özel yardımcı iki pakette yazılmışsa core'a taşınır (CR)."""
+    shape = cfg.core.get("client_shape")
+    if not shape:
+        return []
+    roles, order = shape.get("files") or {}, list(shape.get("order") or [])
+    limit = int(shape.get("max_lines") or 0)
+    skip = set(cfg.shapes) | set(cfg.core.get("process_setup") or [])
+    out: list[Violation] = []
+    seen: dict[str, list[tuple[str, str, int]]] = {}
+    pkgs: dict[str, set[str]] = {}
+    am = archmap()
+    for rel, text in sorted(files.items()):
+        parts = rel.split("/")
+        if parts[0] != "infra" or len(parts) < 3 or not rel.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        pkg = parts[1]
+        for fn in tree.body:   # özel yardımcı: aynı gövde iki pakette
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name.startswith("_") and not fn.name.startswith("__"):
+                body = fn.body[1:] if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant) else fn.body
+                if sum(isinstance(s, ast.stmt) for b in body for s in ast.walk(b)) >= 3:
+                    key = ast.dump(fn.args) + "".join(ast.dump(b) for b in body)
+                    seen.setdefault(key, []).append((pkg, rel, fn.lineno))
+        if f"infra/{pkg}" in skip or pkg in DATA_PKGS:
+            continue
+        name = "/".join(parts[2:])
+        pkgs.setdefault(pkg, set()).add(name)
+        if name not in roles:
+            out.append(("A4", rel, f"istemci paketi yalnız şu dosyaları taşır: {', '.join(roles)}; bu içerik bir role "
+                                   "taşınır (docs/backend/infra.md \"İstemci şekli\") (uyarı)"))
+            continue
+        if name in order:
+            later = sorted(t for t in _local_targets(tree, pkg) if t in order and order.index(t) > order.index(name))
+            if later:
+                out.append(("A4", rel, f"paket içi yön ters: {name} {', '.join(later)} dosyasını import ediyor "
+                                       f"(sıra: {' → '.join(order)}) (uyarı)"))
+        n = am.code_lines(text, tree)
+        if limit and n > limit:
+            out.append(("SZ", rel, f"{n} kod satırı (sınır {limit}): rolüne göre böl (hatalar errors, tipler types, "
+                                   "yanıt çevirme parse, kimlik doğrulama credentials) (uyarı)"))
+        for c in tree.body:
+            if isinstance(c, ast.ClassDef) and _bases(c) & PLAIN_ERRORS:
+                out.append(("CR", rel, f"{c.name}:{c.lineno} sağlayıcı hatası core.errors ailesinden türer (ProviderError, "
+                                       "RateLimited, Unavailable, Rejected, Misconfigured); feature tek kuralla karar verir (uyarı)"))
+    if not cfg.mapped:
+        for pkg, names in sorted(pkgs.items()):
+            for need in shape.get("required") or []:
+                if need not in names:
+                    out.append(("A4", f"infra/{pkg}", f"istemci paketinde zorunlu dosya yok: {need} (uyarı)"))
+    for group in seen.values():
+        if len({p for p, _, _ in group}) > 1:
+            (_, rel, line), *rest = group
+            out.append(("CR", rel, f"satır {line}: aynı gövdeli özel yardımcı şurada da var: "
+                                   f"{', '.join(f'{r}:{ln}' for _, r, ln in rest)}; ortak teknik parçayı core'a taşı "
+                                   "(Retry-After için core.retry) (uyarı)"))
+    return out
+
+
 def engine_warnings(files: dict[str, str]) -> list[Violation]:
     """DB: infra'da veritabanı motoru hide_parameters=True olmadan kuruluyor. SQLAlchemy hata metnine ve INFO kaydına
     SQL parametrelerini yazar: tekil anahtar çakışması e-posta gibi kişisel veriyi kayda taşır."""
@@ -1285,7 +1376,7 @@ def raw_check(project: Path) -> tuple[Cfg, list[Violation], list[Violation]]:
         ten, ten_bad = tenancy(cfg.project)
         me, mw = migration_warnings(files, outside_migrations(cfg), ten, deploymap().roles_defined(cfg.project))
         errors += me
-        w2 = w2 + cw + mw + engine_warnings(files) + core_warnings(cfg, files) + ([("MG", "arch/decisions.yaml", f"{ten_bad} (uyarı)")] if ten_bad else [])
+        w2 = w2 + cw + mw + engine_warnings(files) + core_warnings(cfg, files) + client_warnings(cfg, files) + ([("MG", "arch/decisions.yaml", f"{ten_bad} (uyarı)")] if ten_bad else [])
         am = archmap()
         proj = am.Project(cfg, rels)
         errors += proj.contradictions() + am.owns_violations(cfg, proj.idx)
@@ -1490,8 +1581,13 @@ FLOWS_TEMPLATE = """\
 RLS_TEMPLATE = (STANDARDS / "backend" / "profiles" / "sql" / "rls.py").read_text(encoding="utf-8")   # iskelet infra/database/rls.py
 
 
-def templates(cfg: Cfg, layer: str, kind: str, name: str) -> dict[str, str]:
+def templates(cfg: Cfg, layer: str, kind: str, name: str, traits: tuple[str, ...] = ()) -> dict[str, str]:
     N, C = name, camel(name)
+    optional = [f[:-3] for f in ((cfg.core.get("client_shape") or {}).get("files") or {}) if f not in ("__init__.py", "client.py")]
+    if traits and (layer != "infra" or kind not in (None, "client") or name in DATA_PKGS):
+        raise LayoutError("--traits yalnız infra istemci paketinde (--kind client)")
+    if set(traits) - set(optional):
+        raise LayoutError(f"bilinmeyen özellik: {', '.join(sorted(set(traits) - set(optional)))} (olanlar: {', '.join(optional)})")
     if cfg.std == "backend" and layer == "infra" and kind == "telemetry":   # kayıt yapılandırması (issue #14)
         base = STANDARDS / "backend" / "kinds" / "telemetry"
         return {f.name: f.read_text(encoding="utf-8") for f in sorted(base.glob("*.py"))}
@@ -1531,9 +1627,15 @@ def templates(cfg: Cfg, layer: str, kind: str, name: str) -> dict[str, str]:
                 "__init__.py": f'"""{PURPOSE} (saf kurallar, I/O yok)"""\n# Konu başına bir modül (refunds.py, windows.py…); ortak tipler types.py. Port, alt paket, saat, rastgelelik yok.\n__all__: list[str] = []\n',
                 "types.py": "from pydantic import BaseModel\n",
             },
-            ("infra", "client"): {
+            ("infra", "client"): {   # şekil core.yaml client_shape; --traits rol dosyalarını açar (issue #13)
                 "__init__.py": f'"""{PURPOSE}"""\nfrom .client import {C}Client\n\n__all__ = ["{C}Client"]\n',
-                "client.py": f"class {C}Client:\n    \"\"\"İş kuralı yok: yalnız dış sisteme açılan istemci.\"\"\"\n",
+                "client.py": (f"class {C}Client:\n    \"\"\"İş kuralı yok: yalnız dış sisteme açılan istemci; sağlayıcı ucu başına bir metot.\n"
+                              "    Hata: sağlayıcı yanıtı core.errors ailesine çevrilir (RateLimited, Unavailable, Rejected, Misconfigured);\n"
+                              "    hız sınırında RateLimited(PROVIDER, retry_after=retry_after(başlık, clock.now())) (core.retry).\n"
+                              "    SDK istemcisi ve saat kurucudan gelir (bootstrap kurar).\"\"\"\n\n"
+                              f"    PROVIDER = \"{N}\"\n"),
+                **{f: f'"""{role[0].upper()}{role[1:]}."""\n' for f, role in ((cfg.core.get("client_shape") or {}).get("files") or {}).items()
+                   if f[:-3] in traits},
             },
             ("infra", "database"): {   # sql profili: bağlantı, oturum (unit of work), tablo tabanı, modeller, depolar, göçler
                 "__init__.py": '"""İlişkisel veritabanı: bağlantı, işlem sınırı, tablo tabanı, modeller ve depolar."""\nfrom .engine import make_engine\nfrom .rls import rls_problems\nfrom .uow import UnitOfWork\n\n__all__ = ["UnitOfWork", "make_engine", "rls_problems"]\n',
@@ -1809,7 +1911,8 @@ def write_ownership(project: Path) -> list[str]:
     return made + [f"hassas (inceleme + onay): {', '.join(why) or 'yok: elle işaretle'}"]
 
 
-def scaffold(project: Path, layer: str, name: str, kind: str, position: str, purpose: str | None = None) -> list[str]:
+def scaffold(project: Path, layer: str, name: str, kind: str, position: str, purpose: str | None = None,
+             traits: tuple[str, ...] = ()) -> list[str]:
     cfg = load(project)
     spec = cfg.layers.get(layer)
     if spec is None:
@@ -1833,7 +1936,7 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
     target = cfg.src / layer / name
     if target.exists():
         raise LayoutError(f"zaten var: {target.relative_to(project)}")
-    files = templates(cfg, layer, kind, name)
+    files = templates(cfg, layer, kind, name, traits)
     if layer not in (cfg.core.get("ordered") or []):
         position = "last"  # sırasız katmanda ekleme sırası korunur
     changed = register(cfg, layer, name, position) if spec.get("inventory") else False
@@ -1851,6 +1954,15 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
         ctx.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(STANDARDS / "backend" / "template" / "src" / "core" / "context.py", ctx)
         made.append(ctx.relative_to(project).as_posix())
+    client = layer == "infra" and "client.py" in files and set(files) <= set((cfg.core.get("client_shape") or {}).get("files") or {})
+    retry = cfg.src / "core" / "retry.py"
+    if client and not retry.exists():   # istemci Retry-After'ı core'dan okur; eski projede core/retry.py yok
+        retry.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(STANDARDS / "backend" / "template" / "src" / "core" / "retry.py", retry)
+        made.append(retry.relative_to(project).as_posix())
+    errs = cfg.src / "core" / "errors.py"
+    if client and "class ProviderError" not in (errs.read_text(encoding="utf-8") if errs.exists() else ""):
+        made.append("not: core/errors.py'de sağlayıcı hata ailesi (ProviderError) yok; şablondan ekle (docs/backend/core.md \"Sağlayıcı hata ailesi\")")
     if kind == "telemetry":
         made.append("sonra: bootstrap'ta süreç başında bir kez configure_logging() çağır; düzey ayardan gelecekse Settings'e "
                     "log_level ekle (docs/backend/core.md \"Kayıt\")")
@@ -2638,6 +2750,7 @@ def main(argv: list[str], project: Path) -> int:
     s.add_argument("layer")
     s.add_argument("name")
     s.add_argument("--kind")
+    s.add_argument("--traits", help="infra istemcisinin rol dosyaları, virgülle: errors,types,parse,credentials,verify (issue #13)")
     s.add_argument("--position", choices=["first", "last"], default="first", help="sıralı katmanda yer (first: diğerlerini kullanabilir)")
     s.add_argument("--purpose", help="paketin amacı, tek cümle (__init__ docstring'i; verilmezse yer tutucu kalır, D1)")
     a = sub.add_parser("anchor", help="çapa: proje haritası; hedef verilirse paketin ayrıntısı")
@@ -2802,7 +2915,8 @@ def main(argv: list[str], project: Path) -> int:
             print("\n".join(write_ownership(project)) if args.write else ownership_draft(project)[0])
             return 0
         if args.cmd == "scaffold":
-            for line in scaffold(project, args.layer, args.name, args.kind, args.position, args.purpose):
+            traits = tuple(t.strip() for t in (args.traits or "").split(",") if t.strip())
+            for line in scaffold(project, args.layer, args.name, args.kind, args.position, args.purpose, traits):
                 print(line)
             return 0
         if args.cmd == "facts":

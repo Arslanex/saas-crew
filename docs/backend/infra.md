@@ -35,12 +35,34 @@ Yanlış profilde `--kind database` ya da `--kind store` reddedilir.
 ### client
 
 ```text
-infra/llm/
-├── __init__.py     amaç + __all__ = ["LlmClient"]
-└── client.py       LlmClient: yalnız dış sisteme açılan istemci
+infra/mailer/
+├── __init__.py      amaç + __all__ = ["MailerClient"]
+├── errors.py        (isteğe bağlı) sağlayıcıya özgü alt hatalar; core.errors ailesinden türer
+├── types.py         (isteğe bağlı) dışa dönen tipler (dataclass)
+├── parse.py         (isteğe bağlı) yanıttan tipe çevirme; saf fonksiyonlar
+├── credentials.py   (isteğe bağlı) kimlik doğrulama: jeton, servis hesabı, imzalı istek
+├── verify.py        (isteğe bağlı) gelen webhook imzasını doğrulama
+└── client.py        MailerClient: sağlayıcı ucu başına bir metot, SDK kurulumu burada   zorunlu
 ```
 
-Başka dosya gerekiyorsa paket açıklayıcı adlı modüller ekleyebilir (`infra/<ad>/` için dosya kümesi zorunlu değildir); `database` ve `store` ise aşağıdaki kapalı şekli taşır.
+#### İstemci şekli
+
+Veri paketi (`database`, `store`) ve süreç kurulumu (`telemetry`) dışındaki her infra paketi istemcidir ve bu şekli taşır (`standards/backend/core.yaml` `client_shape`). Her dosyanın tek rolü vardır; okuyan "hata nerede, kimlik doğrulama nerede" sorusunun cevabını dosyayı açmadan bilir.
+
+- İsteğe bağlı dosyalar `--traits` ile açılır: `nightshift layout scaffold infra mailer --traits parse,credentials`. Dosya rolün açıklamasıyla gelir.
+- Paket içinde içe alma tek yöndedir: `errors → types → parse → credentials → verify → client`. Soldaki sağdakini import etmez.
+- Hatalar core'dadır: istemci sağlayıcı yanıtını `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`'a çevirir; feature her sağlayıcı için ayrı sınıf yakalamaz. Sağlayıcıya özgü bir ayrım gerekiyorsa `errors.py`'deki sınıf bu ailenin birinden türer.
+- `Retry-After` başlığı `core.retry.retry_after(başlık, clock.now())` ile okunur: sayı ve HTTP tarihi, negatif ve okunamayan değer `None`. Her istemcide yeniden yazılmaz.
+- Paket başka infra paketini import etmez (B1); ortak teknik parça core'a gider.
+- Eski projede istemci iskeleti `core/retry.py` yoksa onu da yazar; `core/errors.py`'de `ProviderError` yoksa not düşer.
+
+Denetim şimdilik uyarıdır:
+
+| Kod | Ne |
+|---|---|
+| A4 | şekil dışı dosya (`helpers.py`, `prompts/` gibi), eksik `client.py`, ters yönlü paket içi import |
+| SZ | modül 200 kod satırını geçti: rolüne göre böl |
+| CR | `Exception`'dan türeyen sağlayıcı hatası; iki infra paketinde aynı gövdeli özel yardımcı ("core'a taşı") |
 
 ### database (SQL profili)
 

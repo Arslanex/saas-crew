@@ -44,13 +44,13 @@ bootstrap ─▶ infra, features                süreç ömürlü nesneleri bir 
 4. En az iki katman kullanır ya da standart onu her projede gerekli sayar.
 5. Seyrek değişir: herkes ona bağlı olduğu için değişikliği pahalıdır.
 
-**İskeletle gelenler:** `errors` (iş hatası tabanı `AppError` ve sağlayıcı hata ailesi `ProviderError`, `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`), `actor`, `events`, `clock` (zaman standardı: `Clock` protokolü, `SystemClock`, saat dilimi farkında UTC, ISO "Z" yazımı), `ids` (zaman sıralı UUIDv7: `new_id()`), `context` (istek ve iş bağlamı: istek kimliği, correlation, causation, aktör, kiracı; HTTP ara katmanı yazar, kayıt satırı ve olay zarfı okur).
+**İskeletle gelenler:** `errors` (iş hatası tabanı `AppError` ve sağlayıcı hata ailesi `ProviderError`, `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`), `actor`, `events`, `clock` (zaman standardı: `Clock` protokolü, `SystemClock`, saat dilimi farkında UTC, ISO "Z" yazımı), `ids` (zaman sıralı UUIDv7: `new_id()`), `context` (istek ve iş bağlamı: istek kimliği, correlation, causation, aktör, kiracı; HTTP ara katmanı yazar, kayıt satırı ve olay zarfı okur), `retry` (`retry_after()`: Retry-After başlığından bekleme süresi; infra istemcileri kullanır).
 
 **İhtiyaç doğunca eklenenler** (iskelet getirmez; koşul oluşunca aynı şartlarla yazılır):
 
 | Modül | İçerik | Ne zaman |
 |---|---|---|
-| `retry` | Retry-After ayrıştırma, üstel ve rastgele sapmalı bekleme süresi | ilk dış HTTP istemcisi |
+| `backoff` | Üstel ve rastgele sapmalı bekleme süresi | ilk kendi kendine yeniden deneyen istemci |
 | `secret` | Yazdırılınca ve kayda düşünce değeri gizleyen tip; ayarlar sırları bununla taşır | ayarlarda ilk sır |
 | `redact` | E-posta, telefon, jeton maskeleme (saf) | kişisel veri işleyen ilk feature |
 | `pagination` | Sayfa tipi, imleç kodlama ve çözme | ikinci sayfalı liste ucu |
@@ -190,7 +190,7 @@ Terimler: **paket kökü** = `lib/<ad>/__init__.py`; **kök yardımcısı** = k�
 `nightshift layout check`. Kurallar: A1 kapalı yerleşim, A2 yasak adlar, A3 feature dosyaları, A4 profil ve birim şekli, B1 katman matrisi, B2 yalıtım (lib paketleri birbirini, yüzeyler birbirini import etmez; çekirdek yüzey bilmez), B3 feature sırası, B4 SDK hapsi, B5 infra kullanımı, C1 içerik (işleyici klasöründe `try` yok; SQL'de feature oturum çağırmaz; SQL'de oturum düzeyi `SET app.…` yok; interface kiracı başlığı okumaz), C2 servis In/Out, C3 şema adları, C4 depo model alır/döner, C5 feature'da port yok, C6 modül düzeyinde istemci yok, L1 lib'de somut I/O yok, L2 lib dış paket izin listesi, L3 lib'e yalnız paket kökünden, L4 motor katmanı, LK test çifti üretimde yok, S1 işleyici dosya adı, S2 zincir kaydı, S3 işleyici kaydı, F8 HTTP durum tablosu, D0–D2 paket `__init__.py` (sözdizimi, amaç, `__all__`). Uyarılar: HP tek kullanıcılı yardımcı, SZ büyüyen servis ya da lib modülü (kod satırı), CY feature içinde servis döngüsü, LY lib içinde döngü, LT lib tipi kanonik yol dışında ya da interface'te, C2L lib açık imzası, T1 test klasöründe `__init__.py` eksik, AR türetilmiş dosya kodla uyuşmuyor, PK onaylı kart bayat, BL taban listesinde düzelmiş kayıt, MG göçte geri alma yok, DB veritabanı motoru `hide_parameters=True` olmadan. `nightshift close` ayrıca kırıcı API değişikliğini (`*Out`'tan alan çıkması ya da tip değişmesi; `*In`'e zorunlu alan, `*In`'den alan çıkması, varsayılanın kalkması, tipin daralması) onaya bağlar. MG göçte politikalı RLS tablosunda FORCE yazılmamasını ve politikasız RLS'yi de uyarır. Taban listesi (`arch/baseline.json`) bilinen eski hataları tutar; check bunları saymaz ama özet satırında sayısını söyler, `nightshift layout baseline --list` nerede toplandıklarını gösterir.
 
 Yeni paket elle açılmaz: `nightshift layout scaffold <katman> <ad> [--kind ...]`.
-Kinds: `features` flat | engine (engine: lib motorunu kullanan feature; `wiring.py` motoru kurar, `adapters.py` portları uygular), `lib` engine | pure, `infra` client | store. `interface` için tür yoktur: ad yüzeyin adıdır ve şablon `surfaces/<ad>/` klasöründen kopyalanır (`nightshift layout scaffold interface webhooks`). `init` boş projede `http` ve `api` yüzeylerini açar.
+Kinds: `features` flat | engine (engine: lib motorunu kullanan feature; `wiring.py` motoru kurar, `adapters.py` portları uygular), `lib` engine | pure, `infra` client | database | store | telemetry. `client` dosya rolleriyle gelir (`--traits errors,types,parse,credentials,verify`; şekil `core.yaml` `client_shape`, bkz. [infra.md](../../docs/backend/infra.md#client)). `interface` için tür yoktur: ad yüzeyin adıdır ve şablon `surfaces/<ad>/` klasöründen kopyalanır (`nightshift layout scaffold interface webhooks`). `init` boş projede `http` ve `api` yüzeylerini açar.
 
 ## NoSQL profili
 
