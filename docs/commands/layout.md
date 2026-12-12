@@ -725,10 +725,11 @@ nightshift layout system [--resource <ad>]
 
 ```text
 $ nightshift layout system --resource db
-db  postgres  kritik
+db  postgres
   paket    infra/database; dış kütüphane: sqlalchemy 2.0.36
   kullanan features/orders
   ortam    DATABASE_URL: kod config/settings.py; örnek ortam var
+  not      kritik; geliştirmede docker, canlıda yönetilen
   compose  postgres (deploy/docker/compose.development.yaml: 5432:5432)
 sapma yok
 ```

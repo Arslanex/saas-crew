@@ -159,7 +159,7 @@ Her kaynak tek satırlık akış eşlemesidir (`{...}` satır kırılmaz) ya da 
 | `decision` | Kaldırma kararının konusu (`arch/decisions.yaml` `subject`) | Evet: `removed` kaynakta olmalı, karar kaydında bulunmalı ve açık ya da yerine geçilmiş olmamalı |
 | `kind`, `note` | Tür (compose eşleşmesinde de kullanılır) ve serbest not (kritiklik, ortam farkı, gelen uç) | Hayır; `nightshift layout system` gösterir |
 
-Sapmalar `nightshift layout check`'te `RS` uyarısıdır ([backend/rules.md](backend/rules.md)). `nightshift layout system` kaynak → infra paketi → kullanan paketler → ortam anahtarı → compose servisi zincirini ve sapmaları gösterir; dosya yoksa infra paketlerinden bir taslak basar.
+Sapmalar `nightshift layout check`'te `RS` uyarısıdır ([backend/rules.md](backend/rules.md)). `nightshift layout system` kaynak → infra paketi → kullanan paketler → ortam anahtarı → compose servisi zincirini ve sapmaları gösterir; dosya yoksa kaynak olabilecek infra paketlerini ve koddaki ortam anahtarlarını listeler.
 
 ---
 

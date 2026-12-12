@@ -707,6 +707,20 @@ class Resources(unittest.TestCase):
         self.assertIn("auth: status 'gone' geçersiz; active ya da removed (uyarı)", msgs)
         self.assertFalse([m for m in msgs if "infra/authsaas" in m or "hiçbir" in m], msgs)   # geçersiz satır da paketi bağlar
 
+    def test_duplicate_scan_is_scoped_to_resources_block(self):
+        dup = lay.resources().duplicates
+        self.assertEqual(dup("resources:\n  db:\n    via: database\n    env:\n      - DATABASE_URL\n  db:\n    via: mailer\n"), ["db"])
+        self.assertEqual(dup('resources:\n  "db": {via: a}\n  db: {via: b}\n'), ["db"])
+        self.assertEqual(dup("resources:\n  db: {via: a}\n  mail: {via: b}\nnotes:\n  db: ana\n"), [])
+        self.assertEqual(dup("meta:\n  owner: me\nresources:\n  owner: {via: a}\n"), [])
+        self.p.write("arch/resources.yaml", "---\nresources:\n  mail: {kind: email-api, via: [mailer]}\n  db: {via: database, env: [DATABASE_URL]}\n"
+                                            "  authsaas: {via: authsaas, status: removed, decision: kimlik}\n")
+        self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: kimlik, choice: kendi, status: Superseded}\n")
+        msgs = [m for _, m in self.rs()]
+        self.assertIn("mail: via tek paket adı olmalı (ör. via: mailer) (uyarı)", msgs)
+        self.assertFalse([m for m in msgs if "okunamadı" in m or "hiçbir" in m], msgs)   # --- soyulur; liste via paketi bağlar
+        self.assertTrue([m for m in msgs if "kararı arch" in m], msgs)   # büyük harfli durum da yerine geçilmiş sayılır
+
     def test_doc_example_parses(self):
         text = (PKG / "docs/arch-files.md").read_text(encoding="utf-8")
         block = text[text.index("## arch/resources.yaml"):]

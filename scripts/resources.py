@@ -17,18 +17,17 @@ def read(project: Path, parse) -> tuple[dict | None, str | None]:
     path = project / FILE
     if not path.is_file():
         return None, None
-    text = path.read_text(encoding="utf-8")
+    text = re.sub(r"\A(\s*#[^\n]*\n)*\s*---[ \t]*\n", "", path.read_text(encoding="utf-8"))   # belge işareti
     if len(re.findall(r"(?m)^resources\s*:", text)) > 1:   # okuyucu yalnız sonuncuyu görür
         return None, "resources anahtarı birden çok kez yazılmış; tek resources: altında birleştir"
-    names = re.findall(r"(?m)^([ \t]+)([^\s#:][^:#]*?)\s*:", text)
-    top = [n for ind, n in names if ind == names[0][0]] if names else []
-    twice = sorted({n for n in top if top.count(n) > 1})
+    twice = duplicates(text)
     if twice:
         return None, f"aynı kaynak birden çok kez yazılmış: {', '.join(twice)}"
     try:
         data = parse(text)
     except Exception as exc:  # noqa: BLE001
-        return None, f"okunamadı: {exc} (akış eşlemesi {{...}} tek satırda yazılır)"
+        hint = " (akış eşlemesi {...} tek satırda yazılır)" if "{" in str(exc) else ""
+        return None, f"okunamadı: {exc}{hint}"
     if data is None:
         return {}, None
     if not isinstance(data, dict):
@@ -39,6 +38,27 @@ def read(project: Path, parse) -> tuple[dict | None, str | None]:
     if not isinstance(rows, dict):
         return None, "resources bir eşleme olmalı (ad: {kind, via, env})"
     return {str(k): v for k, v in rows.items()}, None
+
+
+def duplicates(text: str) -> list[str]:
+    """resources: bloğunda birden çok yazılmış kaynak adları (okuyucu yinelenen anahtarda yalnız sonuncuyu tutar).
+    Yalnız blok altındaki ilk girinti düzeyi sayılır; tırnaklı ad tırnaksız sayılır."""
+    lines = text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if re.match(r"resources\s*:\s*(#.*)?$", ln)), None)
+    if start is None:
+        return []
+    block = []
+    for ln in lines[start + 1:]:
+        if ln.strip() and not ln.lstrip().startswith("#"):
+            if not ln[0].isspace():
+                break
+            block.append(ln)
+    if not block:
+        return []
+    ind = min(len(ln) - len(ln.lstrip()) for ln in block)
+    names = [m.group(2) for ln in block if len(ln) - len(ln.lstrip()) == ind
+             for m in [re.match(r"\s*([\"']?)([^\s\"'#:-][^\"':#]*?)\1\s*:", ln)] if m]
+    return sorted({n for n in names if names.count(n) > 1})
 
 
 def settings_keys(text: str) -> set[str]:
@@ -70,7 +90,12 @@ def _envs(spec: dict) -> list[str]:
 
 
 def _status(spec: dict) -> str:
-    return str(spec.get("status") or "active")
+    return str(spec.get("status") or "active").strip().lower()
+
+
+def _vias(spec: dict) -> set[str]:
+    via = spec.get("via")
+    return {str(v) for v in via} if isinstance(via, list) else {str(via or "")}
 
 
 def warnings(rows: dict, infra: list[str], code: dict[str, str], example: set[str], has_example: bool,
@@ -85,7 +110,7 @@ def warnings(rows: dict, infra: list[str], code: dict[str, str], example: set[st
     live = [s for s in specs.values() if _status(s) == "active"]
     live_via = {str(s.get("via") or "") for s in live}
     live_env = {e for s in live for e in _envs(s)}
-    bound = {str(s.get("via") or "") for s in specs.values()}
+    bound = {v for s in specs.values() for v in _vias(s)}   # geçersiz satır da paketini bağlar: tek uyarı yeter
     for name, spec in rows.items():
         if name not in specs:
             warn(f"{name}: kaynak bir eşleme olmalı ({{kind, via, env}})")

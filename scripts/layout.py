@@ -333,7 +333,7 @@ def resource_warnings(cfg: Cfg, files: dict[str, str], inputs=None) -> list[Viol
     if rows is None:
         return []
     decisions, dbad = NIGHTSHIFT.read_decisions_file(cfg.project / "arch/decisions.yaml")
-    live = None if dbad else {str(d.get("subject")) for d in decisions if d.get("status") not in ("superseded", "open")}
+    live = None if dbad else {str(d.get("subject")) for d in decisions if str(d.get("status") or "").strip().lower() not in ("superseded", "open")}
     return rs.warnings(rows, cfg.inventory.get("infra", []), code, example, has_example, live)
 
 
