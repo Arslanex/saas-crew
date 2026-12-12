@@ -430,8 +430,8 @@ HATA   [C6] src/app/features/orders/service.py: satır 16: global durum; nesneyi
 - `core/clock.py` varken başka bir dosyada (`core/clock.py` dışında) `datetime.now()`, `datetime.utcnow()` ya da `date.today()`; `core/ids.py` varken `uuid4()` ya da `uuid1()`. Model varsayılanı olarak verilmesi de sayılır (`default_factory=uuid4`, `default=datetime.utcnow`). `time.time()` sayılmaz (süre ölçümünde meşru). Dosya başına ilk satır bildirilir.
 - `bootstrap.py` ya da `main.py` var ama hiçbir yerde kayıt yapılandırma **çağrısı** yok (`basicConfig`, `dictConfig`, `fileConfig`, `configure_logging`, `structlog.configure`; tanım ve import sayılmaz).
 - İstemci paketinde `Exception`, `RuntimeError`, `ConnectionError` gibi yerleşik hatadan doğrudan türeyen açık sınıf (`verify.py` hariç: imza hatası gelen isteğindir): sağlayıcı hatası `core.errors` ailesinden türer.
-- İstemci paketinde `"Retry-After"` dizgesi geçiyor ama `core.retry` import edilmiyor: başlık elle ayrıştırılıyor.
-- İki ya da daha çok infra paketinde aynı gövdeli (en az üç deyim) özel yardımcı (`_ad`, modül fonksiyonu ya da metot). Parametre ve yerel değişken adları farklı olsa da aynı sayılır; yapısı farklı bağımsız yazımı yakalamaz.
+- infra dosyasında `"Retry-After"` dizgesi geçiyor ama paketin hiçbir dosyası `core.retry` import etmiyor: başlık elle ayrıştırılıyor.
+- İki ya da daha çok infra paketinde aynı gövdeli (en az üç deyim) özel yardımcı (`_ad`, modül fonksiyonu ya da metot). Parametre ve yerel değişken adları farklı olsa da aynı sayılır; `self` alanı kullanan metot (ağ yapar, core'a taşınamaz) ve yapısı farklı bağımsız yazım sayılmaz.
 
 **Neden.** Ayar tek yerde ve açılışta doğrulanmazsa eksik değişken ya beklenmedik yerde çöker ya hiç görünmez. Saat ve kimlik tek yerden gelmezse zaman testte sabitlenemez, kimlikler sırasız kalır. Kayıt yapılandırılmazsa satırlar WARNING düzeyinde düz metindir ve istek kimliği taşımaz. Her istemci kendi hata ağacını ve yardımcısını yazarsa feature her sağlayıcıyı ayrı yakalar, bir kopyada düzeltilen hata ötekilerde kalır. Var olan projeleri kırmamak için uyarıdır.
 

@@ -504,9 +504,13 @@ class ClientShape(unittest.TestCase):
         self.assertEqual([w[2].split(":")[0] for w in self.warns(p, "CR")], ["S3Error"])   # şekil dışı dosyada da; verify.py değil
         (p.root / "src/app/infra/storage/client.py").unlink()
         self.assertTrue(any("zorunlu dosya yok: client.py" in m for _, _, m in self.warns(p, "A4")))
-        p.write("src/app/infra/legacy/repos/users.py", "")   # depo taşıyan paket veri paketidir
-        p.write("src/app/infra/legacy/notes.py", "")
+        p.write("src/app/infra/legacy/repos/users.py", "")   # depo taşıyan paket veri paketidir: şekil yok, CR var
+        p.write("src/app/infra/legacy/notes.py", "class LegacyError(Exception):\n    pass\n")
         self.assertFalse([w for w in p.check()[1] if w[0] == "A4" and ("database" in w[1] or "legacy" in w[1])])
+        self.assertTrue([w for w in self.warns(p, "CR") if "legacy" in w[1]])
+        p.write("src/app/infra/llm/models/names.py", "")   # models/ tek başına veri işareti değil
+        p.write("src/app/infra/llm/client.py", "")
+        self.assertTrue([w for w in self.warns(p, "A4") if w[1] == "infra/llm"])
 
     def test_duplicate_helper_and_retry_after_parsing(self):
         p = Proj(std="backend", profile="sql")
@@ -524,7 +528,13 @@ class ClientShape(unittest.TestCase):
         self.assertTrue(any("Retry-After" in m for _, _, m in self.warns(p, "CR")))
         p.write("src/app/infra/feed/client.py", "from app.core.retry import retry_after\n\ndef wait(r, now):\n"
                 "    return retry_after(r.headers.get('Retry-After'), now)\n")
-        self.assertFalse(any("Retry-After burada" in m for _, _, m in self.warns(p, "CR")))
+        p.write("src/app/infra/feed/types.py", "HEADER = 'Retry-After'\n")   # paket core.retry kullanıyor: sus
+        self.assertFalse(any("Retry-After başlığı" in m for _, _, m in self.warns(p, "CR")))
+        p.write("src/app/infra/feed/parse.py", "class C:\n    def _get(self, path):\n        r = self.http.get(path)\n"
+                "        r.raise_for_status()\n        return r.json()\n")
+        p.write("src/app/infra/mailer/parse.py", "class D:\n    def _fetch(self, url):\n        r = self.http.get(url)\n"
+                "        r.raise_for_status()\n        return r.json()\n")
+        self.assertEqual(self.warns(p, "CR"), [])   # self kullanan metot core'a taşınamaz
 
     def test_old_project_gets_retry_and_provider_note(self):
         p = Proj(std="backend", profile="sql")
@@ -536,6 +546,18 @@ class ClientShape(unittest.TestCase):
         self.assertTrue(any("ProviderError" in m for m in made), made)
         p.write("src/app/infra/mailer/errors.py", "class MailError(Exception):\n    pass\n")
         self.assertIn("projede yok", self.warns(p, "CR")[0][2])
+
+    def test_mapped_layout_skips_shape_but_keeps_cr(self):
+        p = Proj(std="backend", profile="sql")
+        p.write("src/app/clients/mail.py", "class MailError(Exception):\n    pass\n")
+        cfg = lay.load(p.root)
+        man = cfg.manifest_file if hasattr(cfg, "manifest_file") else p.root / "arch/architecture.yaml"
+        man.write_text(man.read_text() + "layout: mapped\nmap:\n  - \"clients/{name}.py infra/{name}/sender.py\"\n")
+        warns = p.check()[1]
+        self.assertFalse([w for w in warns if w[0] == "A4" and "infra/mail" in w[1] + w[2]], warns)
+        self.assertTrue([w for w in warns if w[0] == "CR" and "MailError" in w[2]], warns)
+        with self.assertRaises(lay.LayoutError):
+            lay.scaffold(p.root, "infra", "feed", None, "first", None, ("parse",))
 
     def test_retry_after_parser(self):
         ns: dict = {}
@@ -550,6 +572,7 @@ class ClientShape(unittest.TestCase):
         for bad in (None, "", "-5", "1.5", "inf", "nan", "soon", "+5", "120, 60"):
             self.assertIsNone(ra(bad, now), bad)
         self.assertEqual(ra("9" * 5000, now), 1e9)
+        self.assertEqual(ra("0000000000120", now), 120.0)
         with self.assertRaises(ValueError):
             ra("120", datetime(2026, 1, 1))
 

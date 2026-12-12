@@ -47,7 +47,7 @@ infra/mailer/
 
 #### İstemci şekli
 
-Veri paketi (profilin `database` ya da `store` paketi; adı ne olursa olsun `repos/`, `models/`, `migrations/`, `collections/`, `engine.py`, `uow.py` ya da `indexes.py` taşıyan paket) ve süreç kurulumu (`telemetry`) dışındaki her infra paketi istemcidir ve bu şekli taşır (`standards/backend/core.yaml` `client_shape`). Her dosyanın tek rolü vardır; okuyan "hata nerede, kimlik doğrulama nerede" sorusunun cevabını dosyayı açmadan bilir.
+Veri paketi (profilin `database` ya da `store` paketi; adı ne olursa olsun `repos/`, `migrations/`, `engine.py` ya da `uow.py` taşıyan paket; bunlarda şekil ve boy bakılmaz, CR bakılır) ve süreç kurulumu (`telemetry`) dışındaki her infra paketi istemcidir ve bu şekli taşır (`standards/backend/core.yaml` `client_shape`). Her dosyanın tek rolü vardır; okuyan "hata nerede, kimlik doğrulama nerede" sorusunun cevabını dosyayı açmadan bilir.
 
 - İsteğe bağlı dosyalar `--traits` ile açılır: `nightshift layout scaffold infra mailer --traits parse,credentials`. Dosya rolün açıklamasıyla gelir. Var olan pakete rol dosyası elle eklenir. `storage` gibi veri adı taşıyan istemci `--kind client` ile açılır.
 - Paket içinde içe alma tek yöndedir: `errors → types → parse → credentials → verify → client`. Soldaki sağdakini (ve `client`'ı taşıyan paket kökünü) import etmez; `if TYPE_CHECKING:` altındaki import sayılmaz.

@@ -1,5 +1,16 @@
 # Değişiklik günlüğü
 
+## 1.11.0
+
+infra istemci paketlerinin şekli: dosya başına tek rol, paket içi tek yön; sağlayıcı hataları ve Retry-After core'dan ([#13](https://github.com/Arslanex/nightshift/issues/13)).
+
+- Şekil (`core.yaml` `client_shape`): veri paketi ve `telemetry` dışındaki infra paketi `__init__`, `errors`, `types`, `parse`, `credentials`, `verify`, `client` dosyalarını taşır; `client.py` zorunlu; içe alma `errors → types → parse → credentials → verify → client` yönünde. Veri paketi adla değil içerikle tanınır (`repos/`, `migrations/`, `engine.py`, `uow.py`).
+- İskelet: `layout scaffold infra <ad> --traits parse,credentials,…` rol dosyalarını açıklamalarıyla açar. Eski projeye `core/retry.py` yazar; `ProviderError` yoksa not düşer. `storage` gibi veri adı taşıyan istemci `--kind client` ile açılır.
+- core: `retry.py` (`retry_after(başlık, now, cap)`: sayı ve HTTP tarihi; negatif, ondalık, okunamayan değer `None`; geçmiş tarih 0; üst sınır 10⁹ saniye) iskelete girdi.
+- Denetim (uyarı): şekil dışı dosya, eksik `client.py`, ters iç import (A4; eşlemeli yerleşimde bakılmaz); istemci modülü 200 kod satırını aşınca SZ; CR: yerleşik hatadan türeyen sağlayıcı hatası, paket `core.retry` kullanmadan "Retry-After" geçmesi, iki infra paketinde aynı gövdeli özel yardımcı (adlardan bağımsız).
+- Örnek `downloader`: `FetchError` `core.errors.Unavailable`'dan türer.
+- Yapılmayanlar: mimari kaydında `kind` ve `traits`, `layout shape` komutu, görev ve paket kartında rol tablosu, var olan pakete rol dosyası ekleyen komut, üstel bekleme (`backoff`), uyarıların hataya çıkması.
+
 ## 1.10.0
 
 core projenin küçük teknik standartlarının yeri: saat, kimlik, bağlam; ayarlar açılışta, kayıt JSON ve istek kimlikli ([#14](https://github.com/Arslanex/nightshift/issues/14)).
