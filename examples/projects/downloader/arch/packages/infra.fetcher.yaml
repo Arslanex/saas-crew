@@ -10,6 +10,6 @@ depends: {lib: [], infra: [], features: [], external: []}
 used_by: [features/downloads]
 ports: {}
 operations:
-  "FetcherClient.probe": {in: "url: str", out: "VideoInfo", raises: [FetchError], flows: [downloads.downloads.request], used_by: [features/downloads], tests: {}, code: "src/app/infra/fetcher/client.py:21"}
-  "FetcherClient.download": {in: "url: str, fmt: str", out: "bytes", raises: [FetchError], flows: [downloads.downloads.run], used_by: [features/downloads], tests: {}, code: "src/app/infra/fetcher/client.py:26"}
+  "FetcherClient.probe": {in: "url: str", out: "VideoInfo", raises: [FetchError], flows: [downloads.downloads.request], used_by: [features/downloads], tests: {}, code: "src/app/infra/fetcher/client.py:23"}
+  "FetcherClient.download": {in: "url: str, fmt: str", out: "bytes", raises: [FetchError], flows: [downloads.downloads.run], used_by: [features/downloads], tests: {}, code: "src/app/infra/fetcher/client.py:28"}
 types: [FetchError, VideoInfo]

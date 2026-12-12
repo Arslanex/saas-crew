@@ -470,7 +470,7 @@ class ClientShape(unittest.TestCase):
     HELPER = "def _wait(v):\n    if not v:\n        return None\n    n = float(v)\n    return max(n, 0)\n"
 
     def warns(self, p, code):
-        return [w for w in p.check()[1] if w[0] == code and "/infra/" in "/" + w[1]]
+        return [w for w in p.check()[1] if w[0] == code and w[1].startswith("infra/")]
 
     def test_traits_scaffold_role_files_and_check_is_clean(self):
         p = Proj(std="backend", profile="sql")
@@ -480,37 +480,53 @@ class ClientShape(unittest.TestCase):
         errors, warns = p.check()
         self.assertEqual(errors, [])
         self.assertFalse([w for w in warns if w[0] in ("A4", "SZ", "CR")], warns)
-        with self.assertRaises(lay.LayoutError):
-            lay.scaffold(p.root, "infra", "feed", None, "first", None, ("bogus",))
-        with self.assertRaises(lay.LayoutError):
-            lay.scaffold(p.root, "features", "orders", None, "first", None, ("parse",))
+        for layer, name, kind, traits in (("infra", "feed", None, ("bogus",)), ("features", "orders", None, ("parse",)),
+                                          ("infra", "storage", None, ("parse",)), ("infra", "logs", "telemetry", ("parse",))):
+            with self.assertRaises(lay.LayoutError):
+                lay.scaffold(p.root, layer, name, kind, "first", None, traits)
+        lay.scaffold(p.root, "infra", "storage", "client", "first", None, ("parse",))   # veri adı ama açık istemci
+        self.assertTrue((p.root / "src/app/infra/storage/parse.py").is_file())
 
     def test_shape_order_size_and_errors_warn(self):
         p = Proj(std="backend", profile="sql")
-        p.scaffold("infra", "mailer")
-        p.write("src/app/infra/mailer/helpers.py", "")
-        p.write("src/app/infra/mailer/parse.py", "from .client import MailerClient\n\nclass MailerError(Exception):\n    pass\n")
-        p.write("src/app/infra/mailer/types.py", "\n".join(f"x{i} = {i}" for i in range(201)) + "\n")
+        p.scaffold("infra", "storage", "client")   # veri adı taşısa da istemci: denetlenir
+        p.write("src/app/infra/storage/helpers.py", "class S3Error(Exception):\n    pass\n")
+        p.write("src/app/infra/storage/parse.py", "from .client import StorageClient\n")
+        p.write("src/app/infra/storage/types.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .client import X\n"
+                + "\n".join(f"x{i} = {i}" for i in range(201)) + "\n")
+        p.write("src/app/infra/storage/errors.py", "from app.infra.storage import StorageClient\n")
+        p.write("src/app/infra/storage/verify.py", "class BadSignature(ValueError):\n    pass\n")
         a4 = [m for _, _, m in self.warns(p, "A4")]
-        self.assertTrue(any("yalnız şu dosyaları" in m for m in a4) and any("yön ters" in m for m in a4), a4)
-        self.assertEqual(len(self.warns(p, "SZ")), 1)
-        self.assertTrue(any("MailerError" in m for _, _, m in self.warns(p, "CR")))
-        (p.root / "src/app/infra/mailer/client.py").unlink()
+        self.assertTrue(any("şekil dışı dosya: helpers.py" in m for m in a4), a4)
+        ters = [w for w in self.warns(p, "A4") if "yön ters" in w[2]]
+        self.assertEqual(sorted(w[1] for w in ters), ["infra/storage/errors.py", "infra/storage/parse.py"], ters)   # TYPE_CHECKING sayılmaz
+        self.assertEqual([w[1] for w in self.warns(p, "SZ")], ["infra/storage/types.py"])
+        self.assertEqual([w[2].split(":")[0] for w in self.warns(p, "CR")], ["S3Error"])   # şekil dışı dosyada da; verify.py değil
+        (p.root / "src/app/infra/storage/client.py").unlink()
         self.assertTrue(any("zorunlu dosya yok: client.py" in m for _, _, m in self.warns(p, "A4")))
-        self.assertFalse([w for w in p.check()[1] if w[0] == "A4" and "database" in w[1]])   # veri paketi kendi şeklinde
+        p.write("src/app/infra/legacy/repos/users.py", "")   # depo taşıyan paket veri paketidir
+        p.write("src/app/infra/legacy/notes.py", "")
+        self.assertFalse([w for w in p.check()[1] if w[0] == "A4" and ("database" in w[1] or "legacy" in w[1])])
 
-    def test_duplicate_private_helper_across_packages(self):
+    def test_duplicate_helper_and_retry_after_parsing(self):
         p = Proj(std="backend", profile="sql")
         p.scaffold("infra", "mailer")
         p.scaffold("infra", "feed")
         p.write("src/app/infra/mailer/parse.py", self.HELPER)
         self.assertEqual(self.warns(p, "CR"), [])   # tek pakette
-        p.write("src/app/infra/feed/parse.py", self.HELPER.replace("_wait", "_delay"))
+        method = "class C:\n    def _delay(self, value):\n        if not value:\n            return None\n" \
+                 "        k = float(value)\n        return max(k, 0)\n"
+        p.write("src/app/infra/feed/parse.py", method)   # metot, farklı adlar: aynı gövde
         cr = self.warns(p, "CR")
         self.assertEqual(len(cr), 1, cr)
-        self.assertIn("core", cr[0][2])
+        self.assertIn("src/app/infra/", cr[0][2])
+        p.write("src/app/infra/feed/client.py", "def wait(r):\n    return r.headers.get('Retry-After')\n")
+        self.assertTrue(any("Retry-After" in m for _, _, m in self.warns(p, "CR")))
+        p.write("src/app/infra/feed/client.py", "from app.core.retry import retry_after\n\ndef wait(r, now):\n"
+                "    return retry_after(r.headers.get('Retry-After'), now)\n")
+        self.assertFalse(any("Retry-After burada" in m for _, _, m in self.warns(p, "CR")))
 
-    def test_old_project_gets_retry_and_parser_is_safe(self):
+    def test_old_project_gets_retry_and_provider_note(self):
         p = Proj(std="backend", profile="sql")
         (p.root / "src/app/core/retry.py").unlink()
         errs = p.root / "src/app/core/errors.py"
@@ -518,18 +534,24 @@ class ClientShape(unittest.TestCase):
         made = p.scaffold("infra", "mailer")
         self.assertTrue((p.root / "src/app/core/retry.py").is_file())
         self.assertTrue(any("ProviderError" in m for m in made), made)
-        ns = {}
-        exec((p.root / "src/app/core/retry.py").read_text(), ns)
+        p.write("src/app/infra/mailer/errors.py", "class MailError(Exception):\n    pass\n")
+        self.assertIn("projede yok", self.warns(p, "CR")[0][2])
+
+    def test_retry_after_parser(self):
+        ns: dict = {}
+        exec((PKG / "standards/backend/template/src/core/retry.py").read_text(encoding="utf-8"), ns)   # şablon, paket değil
+        ra = ns["retry_after"]
         from datetime import datetime, timezone
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        ra = ns["retry_after"]
         self.assertEqual(ra("120", now), 120.0)
         self.assertEqual(ra("Thu, 01 Jan 2026 00:01:00 GMT", now), 60.0)
         self.assertEqual(ra("Wed, 31 Dec 2025 00:00:00 GMT", now), 0.0)
-        self.assertEqual(ra("120", now, cap=30), 30)
-        for bad in (None, "", "-5", "1.5", "inf", "nan", "soon"):
+        self.assertEqual(ra("120", now, cap=30), 30.0)
+        for bad in (None, "", "-5", "1.5", "inf", "nan", "soon", "+5", "120, 60"):
             self.assertIsNone(ra(bad, now), bad)
-        self.assertEqual(ra("9" * 400, now), 1e9)
+        self.assertEqual(ra("9" * 5000, now), 1e9)
+        with self.assertRaises(ValueError):
+            ra("120", datetime(2026, 1, 1))
 
 
 class LibRules(unittest.TestCase):

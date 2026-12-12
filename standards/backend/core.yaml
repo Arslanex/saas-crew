@@ -34,7 +34,7 @@ needs_user:              # bu katmanın her paketini şu katmanlardan biri kulla
 process_setup: [infra/telemetry]   # süreç başında bir kez kurulur (kayıt yapılandırması): kullanıcısı yalnız bootstrap olabilir
 # İstemci şekli (issue #13): veri paketi (profil shapes) ve süreç kurulumu dışındaki her infra paketi dış sisteme açılan
 # istemcidir. Dosya başına tek rol; order paket içi içe alma yönüdür (soldaki sağdakini import etmez). Hatalar
-# core.errors ProviderError ailesindendir, Retry-After core.retry'dedir. Şimdilik uyarı (A4, SZ).
+# core.errors ProviderError ailesindendir, Retry-After core.retry'dedir. Şimdilik uyarı (A4, SZ, CR).
 client_shape:
   files:
     "__init__.py": "amaç satırı ve dışa açık adlar"

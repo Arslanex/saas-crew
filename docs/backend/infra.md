@@ -47,22 +47,17 @@ infra/mailer/
 
 #### İstemci şekli
 
-Veri paketi (`database`, `store`) ve süreç kurulumu (`telemetry`) dışındaki her infra paketi istemcidir ve bu şekli taşır (`standards/backend/core.yaml` `client_shape`). Her dosyanın tek rolü vardır; okuyan "hata nerede, kimlik doğrulama nerede" sorusunun cevabını dosyayı açmadan bilir.
+Veri paketi (profilin `database` ya da `store` paketi; adı ne olursa olsun `repos/`, `models/`, `migrations/`, `collections/`, `engine.py`, `uow.py` ya da `indexes.py` taşıyan paket) ve süreç kurulumu (`telemetry`) dışındaki her infra paketi istemcidir ve bu şekli taşır (`standards/backend/core.yaml` `client_shape`). Her dosyanın tek rolü vardır; okuyan "hata nerede, kimlik doğrulama nerede" sorusunun cevabını dosyayı açmadan bilir.
 
-- İsteğe bağlı dosyalar `--traits` ile açılır: `nightshift layout scaffold infra mailer --traits parse,credentials`. Dosya rolün açıklamasıyla gelir.
-- Paket içinde içe alma tek yöndedir: `errors → types → parse → credentials → verify → client`. Soldaki sağdakini import etmez.
+- İsteğe bağlı dosyalar `--traits` ile açılır: `nightshift layout scaffold infra mailer --traits parse,credentials`. Dosya rolün açıklamasıyla gelir. Var olan pakete rol dosyası elle eklenir. `storage` gibi veri adı taşıyan istemci `--kind client` ile açılır.
+- Paket içinde içe alma tek yöndedir: `errors → types → parse → credentials → verify → client`. Soldaki sağdakini (ve `client`'ı taşıyan paket kökünü) import etmez; `if TYPE_CHECKING:` altındaki import sayılmaz.
 - Hatalar core'dadır: istemci sağlayıcı yanıtını `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`'a çevirir; feature her sağlayıcı için ayrı sınıf yakalamaz. Sağlayıcıya özgü bir ayrım gerekiyorsa `errors.py`'deki sınıf bu ailenin birinden türer.
-- `Retry-After` başlığı `core.retry.retry_after(başlık, clock.now())` ile okunur: sayı ve HTTP tarihi, negatif ve okunamayan değer `None`. Her istemcide yeniden yazılmaz.
-- Paket başka infra paketini import etmez (B1); ortak teknik parça core'a gider.
+- `Retry-After` başlığı `core.retry.retry_after(başlık, clock.now())` ile okunur ([core.md](core.md#retry-after-retry)); her istemcide yeniden yazılmaz.
+- Ortak teknik parça (hata ailesi, Retry-After) başka bir infra paketinden alınmaz, core'dan gelir.
+- `verify.py`'deki imza hatası gelen isteğe aittir; sağlayıcı hatası sayılmaz.
 - Eski projede istemci iskeleti `core/retry.py` yoksa onu da yazar; `core/errors.py`'de `ProviderError` yoksa not düşer.
 
-Denetim şimdilik uyarıdır:
-
-| Kod | Ne |
-|---|---|
-| A4 | şekil dışı dosya (`helpers.py`, `prompts/` gibi), eksik `client.py`, ters yönlü paket içi import |
-| SZ | modül 200 kod satırını geçti: rolüne göre böl |
-| CR | `Exception`'dan türeyen sağlayıcı hatası; iki infra paketinde aynı gövdeli özel yardımcı ("core'a taşı") |
+Denetim şimdilik uyarıdır: A4 (şekil ve yön; eşlemeli yerleşimde bakılmaz), SZ (200 kod satırı), CR (sağlayıcı hatası, Retry-After, tekrar eden yardımcı); ayrıntı [rules.md](rules.md).
 
 ### database (SQL profili)
 
@@ -279,7 +274,9 @@ LLM kullanımı, önbellek, dosya yükleme ve bildirim kalıplarının tamamı [
 | B5 | Kullanıcısı olmayan infra paketi (uyarı); yalnız `bootstrap` kullanıyorsa hata | uyarı/hata |
 | C4 | Depo model alır, model döner | hata |
 | C6 | Modül düzeyinde istemci, `global`, singleton yok | hata |
-| A4 | Profil şekli: `infra/database` ve `infra/store` kapalı dosya kümesi | hata |
+| A4 | Profil şekli: `infra/database` ve `infra/store` kapalı dosya kümesi; istemci şekli (uyarı) | hata/uyarı |
+| SZ | İstemci modülü 200 kod satırını aştı | uyarı |
+| CR | Sağlayıcı hatası core.errors'tan türemiyor; Retry-After elle ayrıştırılıyor; iki pakette aynı yardımcı | uyarı |
 | C1 | SQL'de oturum düzeyi `SET app.…` yok | hata |
 | MG | Göçte `downgrade` yok ya da RLS'te `FORCE` yok | uyarı |
 | D0–D2 | `__init__.py`: sözdizimi, amaç, `__all__` | hata |

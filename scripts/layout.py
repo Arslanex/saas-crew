@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import importlib.machinery
 import importlib.util
 import json
@@ -932,41 +933,63 @@ def core_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
 
 PLAIN_ERRORS = {"Exception", "BaseException", "RuntimeError", "ValueError", "OSError", "IOError", "ConnectionError",
                 "TimeoutError", "LookupError", "KeyError", "PermissionError"}
+DATA_MARKERS = {"repos", "models", "migrations", "collections", "engine.py", "uow.py", "indexes.py"}   # veri paketi işareti
+HELPER_MIN_STMTS = 3   # bundan kısa özel yardımcı tekrar sayılmaz
 
 
-def _local_targets(tree: ast.AST, pkg: str) -> set[str]:
-    """Modülün aynı infra paketinden içe aldığı dosyalar (from .client import X, from app.infra.<pkg>.client import X)."""
-    out: set[str] = set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.ImportFrom):
-            if n.level == 1:
-                out |= {f"{n.module.split('.')[0]}.py"} if n.module else {f"{a.name}.py" for a in n.names}
-                continue
-            mods = [n.module or ""] if n.level == 0 else []
-        elif isinstance(n, ast.Import):
-            mods = [a.name for a in n.names]
-        else:
-            continue
-        for mod in mods:
-            parts = mod.split(".")
-            for i in range(len(parts) - 2):
-                if parts[i] == "infra" and parts[i + 1] == pkg:
-                    out.add(f"{parts[i + 2]}.py")
-            if len(parts) >= 2 and parts[-2] == "infra" and parts[-1] == pkg and isinstance(n, ast.ImportFrom):
-                out |= {f"{a.name}.py" for a in n.names}
-    return out
+def client_roles(cfg: Cfg) -> dict[str, str]:
+    """İstemci paketinin dosya rolleri (core.yaml client_shape.files)."""
+    return (cfg.core.get("client_shape") or {}).get("files") or {}
+
+
+def is_client(layer: str, kind: str | None, name: str) -> bool:
+    """scaffold: açık --kind client ya da türsüz ve veri adı (store, database…) olmayan infra paketi."""
+    return layer == "infra" and (kind == "client" or kind is None and name not in DATA_PKGS)
+
+
+def _helper_key(fn: ast.AST) -> str | None:
+    """Özel yardımcının ad bağımsız gövde özeti: parametre ve yerel adlar sıra numarasına çevrilir; self/cls düşer."""
+    body = fn.body[1:] if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant) else fn.body
+    if sum(isinstance(s, ast.stmt) for b in body for s in ast.walk(b)) < HELPER_MIN_STMTS:
+        return None
+    args = [a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs if a.arg not in ("self", "cls")]
+    local = args + [n.id for b in body for n in ast.walk(b) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+    names = {v: f"v{i}" for i, v in enumerate(dict.fromkeys(local))}
+
+    class Rename(ast.NodeTransformer):
+        def visit_Name(self, n):
+            return ast.Name(id=names.get(n.id, n.id), ctx=n.ctx)
+
+    return f"{len(args)}:" + "".join(ast.dump(Rename().visit(copy.deepcopy(b))) for b in body)
+
+
+def _runtime_text(tree: ast.Module) -> str:
+    """if TYPE_CHECKING blokları çıkarılmış kaynak: yalnız tip için yapılan import çalışma anında yön kurmaz."""
+    tree = copy.deepcopy(tree)
+
+    class Drop(ast.NodeTransformer):
+        def visit_If(self, n):
+            t = n.test
+            if getattr(t, "id", None) == "TYPE_CHECKING" or getattr(t, "attr", None) == "TYPE_CHECKING":
+                return n.orelse or ast.Pass()
+            return self.generic_visit(n)
+
+    return ast.unparse(Drop().visit(tree))
 
 
 def client_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
-    """İstemci şekli (issue #13, uyarı). Veri paketi ve süreç kurulumu dışındaki infra paketi core.yaml client_shape'e
-    uyar: dosya başına tek rol (A4), paket içi içe alma sırası (A4), modül boyu (SZ); sağlayıcı hatası core.errors
-    ailesinden türer (CR). Bütün infra'da aynı gövdeli özel yardımcı iki pakette yazılmışsa core'a taşınır (CR)."""
+    """İstemci şekli (issue #13, uyarı). Veri paketi (profil şekli ya da depo/model taşıyan paket) ve süreç kurulumu
+    dışındaki infra paketi core.yaml client_shape'e uyar: dosya başına tek rol ve paket içi yön (A4; eşlemeli yerleşimde
+    bakılmaz), modül boyu (SZ). Sağlayıcı hatası core.errors ailesinden türer, Retry-After core.retry'den okunur (CR).
+    Bütün infra'da aynı gövdeli özel yardımcı iki pakette yazılmışsa core'a taşınır (CR)."""
     shape = cfg.core.get("client_shape")
     if not shape:
         return []
-    roles, order = shape.get("files") or {}, list(shape.get("order") or [])
-    limit = int(shape.get("max_lines") or 0)
+    roles, order, limit = client_roles(cfg), list(shape.get("order") or []), int(shape["max_lines"])
     skip = set(cfg.shapes) | set(cfg.core.get("process_setup") or [])
+    data = {r.split("/")[1] for r in files if r.startswith("infra/") and r.count("/") >= 2 and r.split("/")[2] in DATA_MARKERS}
+    prefix = cfg.src.relative_to(cfg.project).as_posix()
+    family = "class ProviderError" in files.get("core/errors.py", "")
     out: list[Violation] = []
     seen: dict[str, list[tuple[str, str, int]]] = {}
     pkgs: dict[str, set[str]] = {}
@@ -980,35 +1003,43 @@ def client_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
         except SyntaxError:
             continue
         pkg = parts[1]
-        for fn in tree.body:   # özel yardımcı: aynı gövde iki pakette
+        for fn in ast.walk(tree):   # özel yardımcı (modül fonksiyonu ya da metot): aynı gövde iki pakette
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name.startswith("_") and not fn.name.startswith("__"):
-                body = fn.body[1:] if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant) else fn.body
-                if sum(isinstance(s, ast.stmt) for b in body for s in ast.walk(b)) >= 3:
-                    key = ast.dump(fn.args) + "".join(ast.dump(b) for b in body)
+                key = _helper_key(fn)
+                if key:
                     seen.setdefault(key, []).append((pkg, rel, fn.lineno))
-        if f"infra/{pkg}" in skip or pkg in DATA_PKGS:
+        if f"infra/{pkg}" in skip or pkg in data:
             continue
         name = "/".join(parts[2:])
         pkgs.setdefault(pkg, set()).add(name)
-        if name not in roles:
-            out.append(("A4", rel, f"istemci paketi yalnız şu dosyaları taşır: {', '.join(roles)}; bu içerik bir role "
-                                   "taşınır (docs/backend/infra.md \"İstemci şekli\") (uyarı)"))
-            continue
-        if name in order:
-            later = sorted(t for t in _local_targets(tree, pkg) if t in order and order.index(t) > order.index(name))
+        if name in order and not cfg.mapped:
+            mine = [t for k, t in py_imports(cfg, rel, _runtime_text(tree)) if k == "int" and
+                    (t == f"infra/{pkg}" or t.startswith(f"infra/{pkg}/"))]
+            later = sorted({"__init__.py" if t == f"infra/{pkg}" else t.split("/")[2] + ".py" for t in mine} -
+                           {f for f in order if order.index(f) <= order.index(name)})
             if later:
                 out.append(("A4", rel, f"paket içi yön ters: {name} {', '.join(later)} dosyasını import ediyor "
-                                       f"(sıra: {' → '.join(order)}) (uyarı)"))
+                                       f"(sıra: {' → '.join(order)}; paket kökü client'ı taşır) (uyarı)"))
         n = am.code_lines(text, tree)
-        if limit and n > limit:
+        if n > limit:
             out.append(("SZ", rel, f"{n} kod satırı (sınır {limit}): rolüne göre böl (hatalar errors, tipler types, "
                                    "yanıt çevirme parse, kimlik doğrulama credentials) (uyarı)"))
-        for c in tree.body:
-            if isinstance(c, ast.ClassDef) and _bases(c) & PLAIN_ERRORS:
-                out.append(("CR", rel, f"{c.name}:{c.lineno} sağlayıcı hatası core.errors ailesinden türer (ProviderError, "
-                                       "RateLimited, Unavailable, Rejected, Misconfigured); feature tek kuralla karar verir (uyarı)"))
+        if name != "verify.py":   # gelen webhook imza hatası sağlayıcı hatası değildir
+            for c in tree.body:
+                if isinstance(c, ast.ClassDef) and not c.name.startswith("_") and _bases(c) & PLAIN_ERRORS:
+                    hint = "" if family else "; projede yok: standards/backend/template/src/core/errors.py'den ekle"
+                    out.append(("CR", rel, f"{c.name}:{c.lineno} sağlayıcı hatası core.errors ailesinden türer (ProviderError, "
+                                           f"RateLimited, Unavailable, Rejected, Misconfigured{hint}); feature tek kuralla karar verir (uyarı)"))
+        if any(isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.strip().lower() == "retry-after"
+               for c in ast.walk(tree)) and not any(t == "core/retry" for k, t in py_imports(cfg, rel, text) if k == "int"):
+            out.append(("CR", rel, "Retry-After burada ayrıştırılıyor: core.retry.retry_after kullan (sayı, tarih, negatif "
+                                   "ve okunamayan değer tek yerde) (uyarı)"))
     if not cfg.mapped:
         for pkg, names in sorted(pkgs.items()):
+            stray = sorted(f for f in names if f not in roles)
+            if stray:
+                out.append(("A4", f"infra/{pkg}", f"istemci paketinde şekil dışı dosya: {', '.join(stray)}; izinliler: "
+                                                  f"{', '.join(roles)} (docs/backend/infra.md \"İstemci şekli\") (uyarı)"))
             for need in shape.get("required") or []:
                 if need not in names:
                     out.append(("A4", f"infra/{pkg}", f"istemci paketinde zorunlu dosya yok: {need} (uyarı)"))
@@ -1016,7 +1047,7 @@ def client_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
         if len({p for p, _, _ in group}) > 1:
             (_, rel, line), *rest = group
             out.append(("CR", rel, f"satır {line}: aynı gövdeli özel yardımcı şurada da var: "
-                                   f"{', '.join(f'{r}:{ln}' for _, r, ln in rest)}; ortak teknik parçayı core'a taşı "
+                                   f"{', '.join(f'{prefix}/{r}:{ln}' for _, r, ln in rest)}; ortak teknik parçayı core'a taşı "
                                    "(Retry-After için core.retry) (uyarı)"))
     return out
 
@@ -1583,9 +1614,9 @@ RLS_TEMPLATE = (STANDARDS / "backend" / "profiles" / "sql" / "rls.py").read_text
 
 def templates(cfg: Cfg, layer: str, kind: str, name: str, traits: tuple[str, ...] = ()) -> dict[str, str]:
     N, C = name, camel(name)
-    optional = [f[:-3] for f in ((cfg.core.get("client_shape") or {}).get("files") or {}) if f not in ("__init__.py", "client.py")]
-    if traits and (layer != "infra" or kind not in (None, "client") or name in DATA_PKGS):
-        raise LayoutError("--traits yalnız infra istemci paketinde (--kind client)")
+    optional = [f[:-3] for f in client_roles(cfg) if f not in ("__init__.py", "client.py")]
+    if traits and not is_client(layer, kind, name):
+        raise LayoutError("--traits yalnız infra istemci paketinde" + (" (veri adı: --kind client ver)" if layer == "infra" and kind is None else ""))
     if set(traits) - set(optional):
         raise LayoutError(f"bilinmeyen özellik: {', '.join(sorted(set(traits) - set(optional)))} (olanlar: {', '.join(optional)})")
     if cfg.std == "backend" and layer == "infra" and kind == "telemetry":   # kayıt yapılandırması (issue #14)
@@ -1632,9 +1663,10 @@ def templates(cfg: Cfg, layer: str, kind: str, name: str, traits: tuple[str, ...
                 "client.py": (f"class {C}Client:\n    \"\"\"İş kuralı yok: yalnız dış sisteme açılan istemci; sağlayıcı ucu başına bir metot.\n"
                               "    Hata: sağlayıcı yanıtı core.errors ailesine çevrilir (RateLimited, Unavailable, Rejected, Misconfigured);\n"
                               "    hız sınırında RateLimited(PROVIDER, retry_after=retry_after(başlık, clock.now())) (core.retry).\n"
-                              "    SDK istemcisi ve saat kurucudan gelir (bootstrap kurar).\"\"\"\n\n"
+                              "    SDK istemcisi kurucuda kurulur (SDK yalnız infra'da import edilir, B4); ayar ve saat kurucudan\n"
+                              "    gelir, bootstrap bu sınıfı bir kez kurar (C6).\"\"\"\n\n"
                               f"    PROVIDER = \"{N}\"\n"),
-                **{f: f'"""{role[0].upper()}{role[1:]}."""\n' for f, role in ((cfg.core.get("client_shape") or {}).get("files") or {}).items()
+                **{f: f'"""{role[0].upper()}{role[1:]}."""\n' for f, role in client_roles(cfg).items()
                    if f[:-3] in traits},
             },
             ("infra", "database"): {   # sql profili: bağlantı, oturum (unit of work), tablo tabanı, modeller, depolar, göçler
@@ -1924,6 +1956,8 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
     if bad:
         raise LayoutError(f"'{name}' yasak ad: {bad[0][2]}")
     if cfg.mapped:  # dosyalar projenin kendi düzeninde açılır; burada yalnız envantere yazılır
+        if traits:
+            raise LayoutError("eşlemeli yerleşimde --traits yok: rol dosyalarını projenin düzeninde aç (docs/backend/infra.md \"İstemci şekli\")")
         if name in cfg.inventory.get(layer, []):
             raise LayoutError(f"zaten envanterde: {layer}/{name}")
         if not spec.get("inventory"):
@@ -1954,7 +1988,7 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
         ctx.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(STANDARDS / "backend" / "template" / "src" / "core" / "context.py", ctx)
         made.append(ctx.relative_to(project).as_posix())
-    client = layer == "infra" and "client.py" in files and set(files) <= set((cfg.core.get("client_shape") or {}).get("files") or {})
+    client = cfg.std == "backend" and is_client(layer, kind, name)
     retry = cfg.src / "core" / "retry.py"
     if client and not retry.exists():   # istemci Retry-After'ı core'dan okur; eski projede core/retry.py yok
         retry.parent.mkdir(parents=True, exist_ok=True)
@@ -1962,7 +1996,7 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
         made.append(retry.relative_to(project).as_posix())
     errs = cfg.src / "core" / "errors.py"
     if client and "class ProviderError" not in (errs.read_text(encoding="utf-8") if errs.exists() else ""):
-        made.append("not: core/errors.py'de sağlayıcı hata ailesi (ProviderError) yok; şablondan ekle (docs/backend/core.md \"Sağlayıcı hata ailesi\")")
+        made.append("not: core/errors.py'de sağlayıcı hata ailesi (ProviderError) yok; standards/backend/template/src/core/errors.py'den ekle (docs/backend/core.md \"Sağlayıcı hata ailesi\")")
     if kind == "telemetry":
         made.append("sonra: bootstrap'ta süreç başında bir kez configure_logging() çağır; düzey ayardan gelecekse Settings'e "
                     "log_level ekle (docs/backend/core.md \"Kayıt\")")

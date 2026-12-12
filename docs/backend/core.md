@@ -84,7 +84,7 @@ Servisler ve depolar zamanı constructor'dan aldıkları `Clock`'tan alır (`sel
 
 ### Retry-After (retry)
 
-`retry_after(değer, now, cap=None)` sağlayıcının `Retry-After` başlığını saniyeye çevirir (RFC 9110): sayı (`"120"`) ya da HTTP tarihi. Boş, okunamayan, negatif ya da ondalıklı değer `None`, geçmiş tarih `0` döner; `cap` üst sınırdır. Saf fonksiyondur, saat argümanla gelir. Bir infra istemcisi hız sınırında `RateLimited(provider, retry_after=retry_after(başlık, clock.now()))` yükseltir; ayrıştırıcı her istemcide yeniden yazılmaz ([infra.md](infra.md#client) "İstemci şekli"). Eski projede ilk istemci iskeleti (`layout scaffold infra <ad>`) dosyayı `core/`'a kopyalar.
+`retry_after(değer, now, cap=None)` sağlayıcının `Retry-After` başlığını saniyeye çevirir (RFC 9110): sayı (`"120"`) ya da HTTP tarihi. Boş, okunamayan, negatif ya da ondalıklı değer `None`, geçmiş tarih `0` döner; `cap` üst sınırdır (yoksa 10⁹ saniye). `now` saat dilimsizse `ValueError`. Saf fonksiyondur, saat argümanla gelir. Bir infra istemcisi hız sınırında `RateLimited(provider, retry_after=retry_after(başlık, clock.now()))` yükseltir; ayrıştırıcı her istemcide yeniden yazılmaz ([infra.md](infra.md#client) "İstemci şekli"). Eski projede ilk istemci iskeleti (`layout scaffold infra <ad>`) dosyayı `core/`'a kopyalar.
 
 ### Bağlam (context)
 

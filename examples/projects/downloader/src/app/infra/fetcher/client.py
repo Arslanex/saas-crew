@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 
+from app.core.errors import Unavailable
 
-class FetchError(Exception):
-    """Dış sistem hatası: video çekilemedi."""
+
+class FetchError(Unavailable):
+    """Dış sistem hatası: video çekilemedi (core.errors ailesinden)."""
 
 
 @dataclass(frozen=True)
@@ -20,10 +22,10 @@ class FetcherClient:
 
     async def probe(self, url: str) -> VideoInfo:
         if url not in self.videos:
-            raise FetchError(url)
+            raise FetchError("yt-dlp", url)
         return self.videos[url]
 
     async def download(self, url: str, fmt: str) -> bytes:
         if url in self.broken or url not in self.videos:
-            raise FetchError(url)
+            raise FetchError("yt-dlp", url)
         return f"{url}:{fmt}".encode()
