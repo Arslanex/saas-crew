@@ -54,7 +54,7 @@ class Actor:
 ✗ Kötü: kiracı başlıktan okunuyor.
 
 ```python
-# interface/http/deps.py
+# interface/api/deps.py
 from fastapi import Header
 
 def tenant(x_tenant: str = Header()) -> str:
@@ -64,13 +64,13 @@ def tenant(x_tenant: str = Header()) -> str:
 `nightshift layout check` bunu C1 hatası olarak yakalar:
 
 ```
-HATA   [C1] src/app/interface/http/deps.py: kiracı istemcinin başlığından alınmaz; caller kimliği doğrularken aktörden çözer (README: Çok kiracılık)
+HATA   [C1] src/app/interface/api/deps.py: kiracı istemcinin başlığından alınmaz; caller kimliği doğrularken aktörden çözer (README: Çok kiracılık)
 ```
 
 ✓ İyi: kiracı doğrulanmış kimlikten gelir.
 
 ```python
-# interface/http/deps.py
+# interface/api/deps.py
 async def caller(request: Request, c: Container = Depends(container)) -> Actor:
     token = request.headers.get("authorization", "").removeprefix("Bearer ")
     who = await c.identity.authenticate(token)          # kimlik feature'ı: jeton, askı, süre kuralları

@@ -1,7 +1,11 @@
-"""Canlı yüzeyin tek girişi. Her kanal dosyası channels/<feature>.py: CHANNELS = {"kanal": lambda c, params: <async iterator>}."""
+"""Canlı yüzeyin tek girişi. Her kanal dosyası channels/<feature>.py: CHANNELS = {"kanal": lambda c, params: <async iterator>}.
+HTTP ara katmanı (çekirdek ve bu yüzeyin zinciri) yalnız el sıkışmada koşar; mesaj başına doğrulama ve hız sınırı kanalın
+işidir. İş hatası (AppError) bağlantıyı hata tablosundaki koda göre kapatır (errors.close_code: 4000 + HTTP durumu)."""
 from fastapi import APIRouter, WebSocket
 
+from app.core.errors import AppError
 from app.interface.http import Surface
+from app.interface.http.errors import close_code
 
 PREFIX = "/realtime"
 # ör. handshake_auth, conn_limit: middleware/<ad>.py
@@ -21,8 +25,12 @@ async def subscribe(ws: WebSocket, channel: str):
         await ws.close(code=4404)
         return
     await ws.accept()
-    async for message in stream(ws.app.state.container, dict(ws.query_params)):
-        await ws.send_json(message)
+    try:
+        async for message in stream(ws.app.state.container, dict(ws.query_params)):
+            await ws.send_json(message)
+    except AppError as exc:
+        await ws.close(code=close_code(exc.code), reason=exc.code)
+        return
     await ws.close()
 
 

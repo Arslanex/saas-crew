@@ -210,7 +210,7 @@ exceptions:
 
 ### B2: yalıtım
 
-**Ne denetler.** `lib` paketleri birbirini, `interface` yüzeyleri birbirini import etmez. Çekirdek `interface/http` hiçbir yüzeyi import etmez. Yüzeyler yalnız `interface/http`'yi kullanabilir.
+**Ne denetler.** `lib` paketleri birbirini, `interface` yüzeyleri birbirini import etmez. Çekirdek `interface/http` hiçbir yüzeyi import etmez. Yüzeyler yalnız `interface/http`'yi kullanabilir. Uyarı: çekirdek (`deps.py`, `security/`, `middleware/` dahil) feature import ederse; feature kuralı yüzeyin `deps.py`'sine gider.
 
 **Neden.** Bir yüzeyi ayrı sürece taşırken diğerlerini sürüklememek; bir lib kararını başka bir lib'e gömüp saf paketleri birbirine bağlamamak.
 
@@ -219,6 +219,7 @@ exceptions:
 ```text
 HATA   [B2] src/app/lib/pricing/engine.py: lib paketleri birbirini import etmez: pricing -> refunds
 HATA   [B2] src/app/interface/webhooks/providers/stripe.py: interface paketleri birbirini import etmez: webhooks -> admin
+uyarı  [B2] src/app/interface/http/deps.py: çekirdek interface/http feature bilmez: features/identity. Teknik doğrulama interface/http/security/'de core tipini döner; feature kuralı yüzeyin deps.py'sinde servisi çağırır (uyarı)
 ```
 
 ✓ Ortak kavramı her lib paketi kendi dilinde tanımlar, feature çevirir; kavram tek alanınsa iki paket birleşir (karar `arch/decisions.yaml`). Yüzeyler arası ortaklık `interface/http` çekirdeğine ya da servise iner.
@@ -302,7 +303,7 @@ HATA   [B5] src/app/infra/llm: yalnız bootstrap kullanıyor; yeri o katman olma
 
 ```text
 HATA   [C1] src/app/interface/api/routes/identity.py: işleyici incedir: girdi -> servis -> çıktı; hata eşlemesi çekirdekte (interface/http/errors.py)
-HATA   [C1] src/app/interface/http/deps.py: kiracı istemcinin başlığından alınmaz; caller kimliği doğrularken aktörden çözer (README: Çok kiracılık)
+HATA   [C1] src/app/interface/api/deps.py: kiracı istemcinin başlığından alınmaz; caller kimliği doğrularken aktörden çözer (README: Çok kiracılık)
 HATA   [C1] src/app/features/orders/service.py: feature veritabanına yalnız depo (repo) üzerinden okur ve yazar; oturum çağrısı infra/database içinde kalır
 ```
 

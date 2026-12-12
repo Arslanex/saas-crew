@@ -232,7 +232,7 @@ Bir ara katman ya da uç (`interface/*`) dış sisteme gitmek zorunda kalırsa (
 infra/<sağlayıcı>          belgeyi doğrular, ham sonucu döner (iş kuralı yok)
 features/<ad>/service.py   XService.authenticate(token) -> kimlik (*Out) ya da hata kodu; kural burada (rol, durum)
 bootstrap.py               servisi bir kez kurar, yüzeye verir
-interface/http/deps.py     yalnız servisi çağırır (Depends); hata kodunu tek tablodan HTTP durumuna çevirir
+interface/<yüzey>/deps.py  yalnız servisi çağırır (Depends); hata kodunu tek tablodan HTTP durumuna çevirir
 ```
 
 Paketi yalnız `bootstrap` kurup yüzeye verirse B5 hatası çıkar: sağlayıcı iş kuralını atlayıp yüzeye sızmıştır. `deps.py` ortak kayıt dosyasıdır; her yüzey görevi kendi bağımlılığını sona ekler, var olan satırı değiştirmez. Hangi feature: kimliğin sahibi olan (kişiler, hesaplar); yoksa küçük bir `features/auth` açılır. Kimlik doğrulamanın dalları (geçersiz, süresi dolmuş, askıda) o servisin akışında yazılır ve testlenir; her uç tekrar yazmaz.
@@ -247,7 +247,7 @@ from app.infra.jwt import verify              # ✗ B1: interface -> infra
 ✓ Ara katman servisi çağırır:
 
 ```python
-# interface/http/deps.py
+# interface/api/deps.py (yüzeyin bağımlılığı; çekirdek feature bilmez)
 async def caller(request: Request, c: Container = Depends(container)) -> Actor:
     token = request.headers.get("authorization", "")
     actor = await c.identity.authenticate(token)         # kural servisin: askıda hesap, süresi dolmuş jeton

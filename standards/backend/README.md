@@ -84,7 +84,7 @@ hız sınırı sayacı) `infra`'yı doğrudan import edemez (B1). Kalıp hep ayn
 infra/<sağlayıcı>          belgeyi doğrular, ham sonucu döner (iş kuralı yok)
 features/<ad>/service.py   XService.authenticate(token) -> kimlik (*Out) ya da hata kodu; kuralı burada (rol, durum)
 bootstrap.py               servisi bir kez kurar, yüzeye verir
-interface/http/deps.py     yalnız servisi çağırır (FastAPI Depends); hata kodunu tek tablodan HTTP durumuna çevirir
+interface/<yüzey>/deps.py  yalnız servisi çağırır (FastAPI Depends); hata kodunu tek tablodan HTTP durumuna çevirir
 ```
 
 Paketi yalnız `bootstrap` kurup yüzeye verirse B5 hatası çıkar (sağlayıcı iş kuralını atlayıp yüzeye sızmış olur).
@@ -252,9 +252,9 @@ Yol tek kaynaktan kurulur: yüzey `PREFIX` + router `prefix` + uç yolu. Akış 
 |---|---|---|---|
 | Çekirdek | `interface/http/server.py` `MIDDLEWARE` + `http/middleware/` | Her HTTP isteği, yüzeyden bağımsız | request_id, erişim kaydı, gövde boyu sınırı |
 | Yüzey | `interface/<yüzey>/app.py` `MIDDLEWARE` + `<yüzey>/middleware/` | O yüzeyin kimliği ve korumaları | api: cors, oturum, kiracı, hız sınırı; webhooks: replay, dedupe; mcp: ajan anahtarı, bütçe |
-| Uç | `interface/http/deps.py` (FastAPI `Depends`) | Tek uca özel koşul | rol, kota, sahiplik |
+| Uç | `interface/<yüzey>/deps.py` (FastAPI `Depends`) | Tek uca özel koşul; feature servisini çağırır | caller, rol, kota, sahiplik |
 
-Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra. HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). Çapa (`nightshift layout anchor`) her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
+Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra; websocket'te ikisi de yalnız el sıkışmada koşar. Çekirdek feature bilmez: yüzeylerin paylaştığı teknik doğrulama (`bearer`, `signature`) `interface/http/security/`'dedir, feature kuralı yüzeyin `deps.py`'sindedir (B2 uyarısı). Websocket kapanış kodu da hata tablosundan gelir (`close_code`: 4000 + HTTP durumu). HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). Çapa (`nightshift layout anchor`) her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
 
 ### Küçük ve büyük dağıtım
 
@@ -273,7 +273,7 @@ kurallarına uyar; yeni klasör türü açmaz. Tarifin dışına çıkmak mimari
 ### Kimlik ve yetki
 
 - **Kimliğin sahibi tek feature'dır:** hesap, kişi ya da `identity` (proje hangisini seçtiyse; ad kararı `decisions.yaml`'a yazılır). Kayıt, giriş, parola, OAuth ve oturum/jeton doğrulama orada; başka feature kullanıcı tablosuna dokunmaz (O1).
-- **Doğrulama zinciri:** `infra/<sağlayıcı>` jetonu ya da imzayı doğrular → kimlik feature'ının servisi `authenticate(token) -> ActorOut` kuralı koyar (askıda hesap, süresi dolmuş jeton) → `interface/http/deps.py` `caller` bağımlılığı yalnız bu servisi çağırır (bkz. "Yüzeyin dış sisteme ihtiyacı").
+- **Doğrulama zinciri:** `infra/<sağlayıcı>` jetonu ya da imzayı doğrular → kimlik feature'ının servisi `authenticate(token) -> ActorOut` kuralı koyar (askıda hesap, süresi dolmuş jeton) → yüzeyin `deps.py`'sindeki `caller` bağımlılığı (ör. `interface/api/deps.py`) yalnız bu servisi çağırır; çekirdek `interface/http` feature bilmez (bkz. "Yüzeyin dış sisteme ihtiyacı").
 - **Aktör tipi `core`'dadır** (`core/actor.py`, iskelette gelir): `Actor(id, tenant_id, roles)`. Feature'lar onu bağlam olarak alır (`*Actor` kuralı); kimlik feature'ının `*Out`'u değil, bu tip dolaşır. Alan eklemek (ör. `scopes`) mimari karardır.
 - **Yetki iki yerde:** yüzey kaba kapıyı tutar (`deps.py`'de `require_role("admin")`), servis metodu kesin kuralı bağlamdan doğrular (sahiplik, rol). Servis worker'dan ya da başka feature'dan çağrıldığında da kural geçerlidir; yetkisiz çağrının testi servis akışının bir dalıdır.
 

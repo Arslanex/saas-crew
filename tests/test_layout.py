@@ -577,6 +577,46 @@ class ClientShape(unittest.TestCase):
             ra("120", datetime(2026, 1, 1))
 
 
+class HttpKernel(unittest.TestCase):
+    """issue #11: çekirdek feature bilmez; security yapı taşları; yüzey deps.py; websocket kapanış kodu tek tablodan."""
+
+    def test_kernel_importing_feature_warns_and_surface_deps_is_allowed(self):
+        p = Proj(std="backend", profile="sql")
+        for f in ("security/__init__.py", "security/bearer.py", "security/signature.py"):
+            self.assertTrue((p.root / "src/app/interface/http" / f).is_file(), f)
+        self.assertTrue((p.root / "src/app/interface/api/deps.py").is_file())
+        p.scaffold("features", "identity", "flat")
+        imp = "from app.features.identity import IdentityService\n"
+        p.write("src/app/interface/api/deps.py", imp)   # yüzey: serbest
+        errors, warns = p.check()
+        self.assertFalse([e for e in errors if e[0] in ("A4", "B2")], errors)
+        self.assertFalse([w for w in warns if w[0] == "B2"], warns)
+        p.write("src/app/interface/http/security/bearer.py", imp)
+        b2 = [w for w in p.check()[1] if w[0] == "B2"]
+        self.assertEqual([w[1] for w in b2], ["interface/http/security/bearer.py"], b2)
+
+    def test_security_and_close_code_templates(self):
+        base = PKG / "standards/backend/surfaces/http"
+        ns: dict = {}
+        exec((base / "security/bearer.py").read_text(encoding="utf-8"), ns)
+        exec((base / "security/signature.py").read_text(encoding="utf-8"), ns)
+        bearer, valid = ns["bearer"], ns["valid_hmac"]
+        self.assertEqual(bearer("Bearer abc"), "abc")
+        for bad in (None, "", "Basic abc", "Bearer ", "Bearer"):
+            self.assertIsNone(bearer(bad), bad)
+        import hashlib
+        import hmac
+        sig = hmac.new(b"k", b"body", hashlib.sha256).hexdigest()
+        self.assertTrue(valid(b"k", b"body", sig) and valid(b"k", b"body", "sha256=" + sig.upper()))
+        for args in ((b"k", b"x", sig), (b"", b"body", sig), (b"k", b"body", None), (b"k", b"body", "ğ")):
+            self.assertFalse(valid(*args), args)
+        text = (base / "errors.py").read_text(encoding="utf-8")
+        src = text[text.index("def close_code"):text.index("def install")]
+        ns = {"STATUS": {"orders_not_found": 404, "boom": 503}}
+        exec(src, ns)
+        self.assertEqual([ns["close_code"](c) for c in ("orders_not_found", "boom", "unknown")], [4404, 1011, 1011])
+
+
 class LibRules(unittest.TestCase):
     """0.8.0 lib kuralları: L1 saflık, L2 dış paket, L3 paket kökü, LK test çifti, L4 motor katmanı, LY döngü, LT tip yolu, SZ, C2L."""
     def setUp(self):

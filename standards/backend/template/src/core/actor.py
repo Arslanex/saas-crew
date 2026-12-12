@@ -1,4 +1,4 @@
-"""İsteği ya da işi başlatan kimlik: kimlik feature'ının caller bağımlılığı kurar, servisler bağlam olarak alır."""
+"""İsteği ya da işi başlatan kimlik: yüzeyin deps.py'sindeki caller bağımlılığı (kimlik feature'ının servisiyle) kurar, servisler bağlam olarak alır."""
 from dataclasses import dataclass, field
 
 

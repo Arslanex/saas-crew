@@ -29,7 +29,7 @@ Aşağıdaki kararlar birbiriyle çelişmez; çelişki gibi görünen sorular bu
 
 | Yüzey | Kim başlatır | Giriş | İşleyici klasörü | Dosya adı | Kayıt | Akış girişi örneği |
 |---|---|---|---|---|---|---|
-| `http` | – (çekirdek) | `server.py`, `errors.py`, `deps.py` | – | – | `STATUS` | – |
+| `http` | – (çekirdek) | `server.py`, `errors.py`, `deps.py`, `security/` | – | – | `STATUS` | – |
 | `api` | tarayıcı, mobil, frontend | `app.py` (`PREFIX = "/v1"`) | `routes/` | feature | `router` + `HANDLERS` | `POST /v1/orders` |
 | `admin` | iç ekip paneli | `app.py` (`PREFIX = "/admin"`) | `routes/` | feature | `router` + `HANDLERS` | `GET /admin/users` |
 | `webhooks` | ödeme, git, e-posta sağlayıcısı | `app.py` (`POST /webhooks/{provider}`) | `providers/` | sağlayıcı | `EVENTS` | `webhook stripe paid` |
@@ -49,6 +49,7 @@ Başka dosya ya da klasör açılamaz:
 interface/<yüzey>/
 ├── __init__.py             amaç; dışa yalnız surface (events: dispatch, cli: run)
 ├── app.py                  PREFIX, MIDDLEWARE = [...], HANDLERS = [...]; tek giriş
+├── deps.py                 (api, admin, realtime) yüzeye özel Depends: caller, rol; feature servisini çağırır
 ├── middleware/<ad>.py      yalnız bu yüzeyin zinciri (cli'de yok)
 └── <işleyiciler>/<ad>.py   ince: girdi al, servisi çağır, dön
 ```
@@ -66,13 +67,30 @@ interface/http/
 ├── __init__.py             Surface, build
 ├── server.py               build(): yüzeyleri önekleriyle bağlar; MIDDLEWARE (her istek); /health/live, /health/ready
 ├── errors.py               STATUS: hata kodu → HTTP durumu; tek gövde {"error": kod}     zorunlu
-├── deps.py                 Depends: container, caller (arayan kişi), rol, kota
+├── deps.py                 Depends: container; yalnız teknik
+├── security/<ad>.py        yüzeylerin paylaştığı teknik doğrulama: bearer (jeton okuma), signature (HMAC); feature bilmez
 └── middleware/<ad>.py      çekirdek zinciri (request_id, erişim kaydı, gövde sınırı)
 ```
 
 - `build(container, surfaces)` kök uygulamayı kurar, çekirdek zincirini uygular, her yüzey için bir alt uygulama oluşturup `PREFIX` altına bağlar.
 - `/health/live` süreç ayakta mı; `/health/ready` trafik alabilir mi (bkz. [health-and-ops.md](health-and-ops.md)).
 - `request_id` ara katmanı her isteğe kimlik verir: gelen `X-Request-ID` korunur, yoksa üretilir, yanıta yazılır.
+
+### Çekirdek ve yüzeyler: tek uygulama
+
+Klasörde kardeş dururlar ama çalışırken tek HTTP uygulamasıdır: çekirdek kök uygulamayı kurar, her yüzeyi alt uygulama olarak kendi önekine bağlar. `main.py` hangi süreçte hangi yüzeylerin açılacağını seçer.
+
+```text
+istek ─► interface/http (kök uygulama: çekirdek zinciri, /health, hata tablosu)
+            ├─ /v1        ─► interface/api       (yüzey zinciri ─► routes/)
+            ├─ /webhooks  ─► interface/webhooks  (yüzey zinciri ─► providers/)
+            ├─ /realtime  ─► interface/realtime  (el sıkışmada zincir ─► channels/)
+            └─ /admin     ─► interface/admin     (yüzey zinciri ─► routes/)
+```
+
+- Yüzey yalnız çekirdeği (ve onun `security/` yapı taşlarını) kullanır; kardeş yüzeyi import etmez (B2).
+- Çekirdek yüzey de feature de bilmez. Kimlik doğrulamanın teknik parçası (jeton okuma, imza doğrulama) `http/security/`'dedir ve core tipini döner. "Oturum geçerli mi, hesap askıda mı" gibi feature kuralı yüzeyin `deps.py`'sinde servisi çağırarak uygulanır. Çekirdekten feature import'u B2 uyarısıdır.
+- `cli` ve `events` HTTP değildir: aynı düzeyde dururlar ama çekirdeğe bağlanmazlar.
 
 ## İşleyici sözleşmesi: ince
 
@@ -96,7 +114,8 @@ from fastapi import APIRouter, Depends
 from app.bootstrap import Container
 from app.core.actor import Actor
 from app.features.orders import OrderIn, OrderOut
-from app.interface.http.deps import caller, container
+from app.interface.api.deps import caller
+from app.interface.http.deps import container
 
 router = APIRouter(prefix="/orders")
 
@@ -174,7 +193,7 @@ STATUS: dict[str, int] = {
 }
 ```
 
-Gövde her yüzeyde aynıdır: `{"error": "<kod>"}`. İstek doğrulama hatası da aynı gövdeyi kullanır: `{"error": "validation", "fields": [...]}` (422); gelen değer gövdeye konmaz, kişisel veri sızmasın. Tabloda olmayan kod 500 döner.
+Gövde her yüzeyde aynıdır: `{"error": "<kod>"}`. Websocket bağlantısı da aynı tablodan kapanır: `close_code(kod)` = 4000 + HTTP durumu (`4404`, `4403`); tabloda olmayan ya da 5xx kod `1011`. İstek doğrulama hatası da aynı gövdeyi kullanır: `{"error": "validation", "fields": [...]}` (422); gelen değer gövdeye konmaz, kişisel veri sızmasın. Tabloda olmayan kod 500 döner.
 
 | Yüzey | Hata kodu nereye çevrilir |
 |---|---|
@@ -190,9 +209,9 @@ Gövde her yüzeyde aynıdır: `{"error": "<kod>"}`. İstek doğrulama hatası d
 |---|---|---|---|
 | Çekirdek | `http/server.py` `MIDDLEWARE` + `http/middleware/` | Her HTTP isteği, yüzeyden bağımsız | request_id, erişim kaydı, gövde boyu sınırı |
 | Yüzey | `<yüzey>/app.py` `MIDDLEWARE` + `<yüzey>/middleware/` | O yüzeyin kimliği ve korumaları | api: cors, oturum, kiracı, hız sınırı; webhooks: replay, dedupe; mcp: ajan anahtarı, bütçe; admin: sso, rol, denetim |
-| Uç | `http/deps.py` (`Depends`) | Tek uca özel koşul | caller, rol, kota, sahiplik |
+| Uç | `<yüzey>/deps.py` (`Depends`) | Tek uca özel koşul; feature servisini çağırır | caller, rol, kota, sahiplik |
 
-Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra. HTTP ara katman dosyası bir `Middleware` sınıfı taşır. HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). `nightshift layout anchor` her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
+Sıra listede yazandır, dıştan içe; çekirdek önce, yüzey sonra. Websocket'te HTTP ara katmanı (her iki seviye) yalnız el sıkışmada koşar; mesaj başına doğrulama ve hız sınırı kanalın işidir. HTTP ara katman dosyası bir `Middleware` sınıfı taşır. HTTP dışı zincirler (`worker` `RUNTIME`, `events` `MIDDLEWARE`) `wrap(işleyici) -> işleyici` biçimindedir (yeniden deneme, zaman aşımı, kiracı bağlamı). `nightshift layout anchor` her yüzeyin zincirini ve oradan giren akışları tek ekranda gösterir.
 
 ### Kimlik zinciri
 
@@ -233,7 +252,7 @@ Yüzey `PREFIX` + router `prefix` + uç yolu. Akış dosyası tam yolu yazar:
 
 ## Ortak kayıt dosyaları
 
-Birçok görevin satır eklediği dosyalar: `interface/*/app.py`, `interface/http/errors.py`, `interface/http/deps.py`, `worker/kinds.py`, `worker/schedules.py`, `bootstrap.py`, `main.py`. Her görev yalnız satır ekler, var olanı değiştirmez; birleşmede satırlar toplanır. Bu yüzden listelerdeki her girdi kendi satırındadır.
+Birçok görevin satır eklediği dosyalar: `interface/*/app.py`, `interface/http/errors.py`, `interface/*/deps.py`, `worker/kinds.py`, `worker/schedules.py`, `bootstrap.py`, `main.py`. Her görev yalnız satır ekler, var olanı değiştirmez; birleşmede satırlar toplanır. Bu yüzden listelerdeki her girdi kendi satırındadır.
 
 ## Sözleşme sürümü
 

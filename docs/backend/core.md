@@ -65,7 +65,7 @@ class Actor:
     def system(cls, tenant_id: str | None = None) -> "Actor": ...   # id="system", roles={"system"}
 ```
 
-- Aktör isteği ya da işi başlatan kimliktir. Kimliğin sahibi olan feature'ın `caller` bağımlılığı (`interface/http/deps.py`) aktörü kurar; servisler onu bağlam olarak alır.
+- Aktör isteği ya da işi başlatan kimliktir. Kimliğin sahibi olan feature'ın `caller` bağımlılığı (yüzeyin `deps.py`'si, ör. `interface/api/deps.py`) aktörü kurar; servisler onu bağlam olarak alır.
 - İnsan olmayan başlatıcı (zamanlanmış iş, olay tüketicisi, göç) için `Actor.system(tenant_id)` kullanılır. Kiracılı veriye dokunan iş kiracıyı açıkça verir; kiracısız sistem aktörü kiracı verisi göremez.
 - `Actor`'a alan eklemek (örneğin `scopes`) mimari karardır; `arch/decisions.yaml`'a yazılır.
 - Kiracının istekten değil aktörden geldiği ve veri katmanında zorlandığı: [tenancy.md](tenancy.md).
