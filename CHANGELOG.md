@@ -1,5 +1,17 @@
 # Değişiklik günlüğü
 
+## 1.12.0
+
+HTTP çekirdeği feature bilmez: paylaşılan güvenlik yapı taşları çekirdekte, feature kuralı yüzeyin `deps.py`'sinde; websocket kapanış kodu hata tablosundan ([#11](https://github.com/Arslanex/nightshift/issues/11)).
+
+- `interface/http/security/`: `bearer` (taşıyıcı jeton okuma) ve `signature` (`valid_hmac`: onaltılık HMAC, sabit zamanlı karşılaştırma). Feature bilmez, yüzeyler paylaşır.
+- `interface/api/deps.py` ve `interface/admin/deps.py`: `caller`, rol kapısı gibi feature'a bağlı bağımlılıklar yüzeyde, servisi çağırarak. Ortak kayıt dosyası `interface/*/deps.py`.
+- Yeni uyarı B2: çekirdek (`deps.py`, `security/`, `middleware/` dahil) feature import ederse.
+- Websocket: `errors.close_code(kod)` = 4000 + HTTP durumu (5xx ya da tabloda yoksa 1011). realtime bağlantıyı önce kabul eder, iş hatasında bu kodla kapatır, istemci ayrılınca kanal akışını kapatır. Belge: çekirdek zinciri websocket'e dokunmaz; kimlik ve Origin denetimi realtime'ın kendi ara katmanında, el sıkışmada.
+- Belgeler: çekirdek ve yüzeylerin tek uygulama olduğu çizim, üç seviyeli ara katman, `caller` örnekleri yüzeyin `deps.py`'sinde ve `bearer` ile.
+- Var olan projede geçiş (elle): `standards/backend/surfaces/http/security/` klasörünü `interface/http/security/`'ye kopyala; `interface/api/deps.py` aç; `interface/http/deps.py`'deki `caller` ve feature import'larını oraya taşı, rotaların import'unu güncelle. B2 uyarısı kalmayınca tamam.
+- Yapılmayanlar: yüzeylerin `interface/http/<yüzey>/` altına taşınması ve geçiş komutu, `scaffold`'un `main.py` yüzey listesine satır eklemesi, realtime için şablon kimlik ara katmanı.
+
 ## 1.11.0
 
 infra istemci paketlerinin şekli: dosya başına tek rol, paket içi tek yön; sağlayıcı hataları ve Retry-After core'dan ([#13](https://github.com/Arslanex/nightshift/issues/13)).

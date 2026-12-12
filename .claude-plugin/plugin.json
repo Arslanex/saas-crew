@@ -1,6 +1,6 @@
 {
   "name": "nightshift",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Şekillendir, planla, yaz, doğrula: fazlı plan, kalıcı mimari haritası (arch/), writer, deployer, tester, reviewer ve taze göz. İş kaydı, kilit, worktree ve kapanış kapıları.",
   "author": {
     "name": "Arslanex"

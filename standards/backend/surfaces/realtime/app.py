@@ -2,7 +2,10 @@
 Çekirdek zinciri websocket'e dokunmaz (scope "http" değil). Kimlik ve Origin denetimi bu yüzeyin ara katmanıdır: scope
 "websocket" olanı kendisi ele alır ve yalnız el sıkışmada koşar; mesaj başına doğrulama ve hız sınırı kanalın işidir.
 Bağlantı kabulden sonra kapanış koduyla kapanır (errors.close_code: 4000 + HTTP durumu); kabulden önceki kapanışı
-Starlette HTTP 403 olarak gönderir."""
+Starlette HTTP 403 olarak gönderir. Kimlik ara katmanı aktörü bağlama koyar (core.context.bound(actor_id=..., tenant_id=...));
+kanal onu current() ile okur."""
+from contextlib import aclosing
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.core.errors import AppError
@@ -28,8 +31,9 @@ async def subscribe(ws: WebSocket, channel: str):
         await ws.close(code=4404)   # bilinmeyen kanal (tabloda kod yok: rota bulunamadı)
         return
     try:
-        async for message in stream(ws.app.state.container, dict(ws.query_params)):
-            await ws.send_json(message)
+        async with aclosing(stream(ws.app.state.container, dict(ws.query_params))) as messages:   # kopunca abonelik kapanır
+            async for message in messages:
+                await ws.send_json(message)
     except WebSocketDisconnect:   # istemci ayrıldı
         return
     except AppError as exc:

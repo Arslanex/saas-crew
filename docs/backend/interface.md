@@ -16,7 +16,7 @@ Aşağıdaki kararlar birbiriyle çelişmez; çelişki gibi görünen sorular bu
 
 | Soru | Karar | Neden |
 |---|---|---|
-| HTTP bir yüzey mi? | Hayır. `interface/http` **taşıma çekirdeğidir**: sunucu, ortak zincir, hata tablosu, `deps.py`. Rota taşımaz. | HTTP üstünden giren birden çok yüzey var (api, admin, webhooks, realtime, mcp); ortak olan tek yerde durur |
+| HTTP bir yüzey mi? | Hayır. `interface/http` **taşıma çekirdeğidir**: sunucu, ortak zincir, hata tablosu, `deps.py`, `security/`. Rota ve feature bilmez. | HTTP üstünden giren birden çok yüzey var (api, admin, webhooks, realtime, mcp); ortak olan tek yerde durur |
 | Webhook'lar api'nin içinde mi? | Hayır. `interface/webhooks` ayrı yüzey paketidir, api'nin yanında durur ve aynı çekirdeği kullanır | Kimlik doğrulaması (imza, oturum değil), zinciri (replay, dedupe), hata davranışı (hızlı 2xx) ve ölçeklenmesi farklı |
 | Ayrı paketse ayrı süreç mi? | Küçükken aynı süreç: `main.py` bütün HTTP yüzeylerini tek uygulamada önekleriyle bağlar. Büyüyünce ayrı süreç: `python -m app.main http webhooks`. Kod değişmez, yalnız dağıtım | Paket sınırı kodun sınırıdır, süreç sınırı dağıtımın; ikisi ayrı karar |
 | Yüzeyler birbirini kullanabilir mi? | Hayır (B2) | Bir yüzeyi ayrı sürece taşırken diğerlerini sürüklememek için |
@@ -91,7 +91,7 @@ istek ─► interface/http (kök uygulama: çekirdek zinciri, /health, hata tab
 
 - Yüzey yalnız çekirdeği (ve onun `security/` yapı taşlarını) kullanır; kardeş yüzeyi import etmez (B2).
 - Çekirdek yüzey de feature de bilmez. Kimlik doğrulamanın teknik parçası (`security/bearer.py` jeton okuma, `security/signature.py` HMAC doğrulama) `http/security/`'dedir ve çözdüğü değeri döner. "Oturum geçerli mi, hesap askıda mı" gibi feature kuralı yüzeyin `deps.py`'sinde (api, admin) servisi çağırarak uygulanır. Çekirdekten feature import'u B2 uyarısıdır.
-- İki yüzey aynı `caller`'ı paylaşamaz (yüzeyler birbirini import etmez): teknik kısım `security/`'de, kural kimlik servisinde olduğu için her yüzeyde yinelenen yalnız birkaç satırlık ince sarmalayıcıdır. admin'in kimliği zaten farklıdır (SSO, rol).
+- İki yüzey aynı `caller`'ı paylaşamaz (yüzeyler birbirini import etmez): teknik kısım `security/`'de, kural kimlik servisinde olduğu için her yüzeyde yinelenen yalnız birkaç satırlık ince sarmalayıcıdır. `bearer` jeton yoksa `None` döner; kimlik servisi bunu "kimliksiz" hata koduna (401) çevirir.
 - `cli` ve `events` HTTP değildir: aynı düzeyde dururlar ama çekirdeğe bağlanmazlar.
 
 ## İşleyici sözleşmesi: ince

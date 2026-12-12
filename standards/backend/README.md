@@ -209,7 +209,7 @@ Kinds: `features` flat | engine (engine: lib motorunu kullanan feature; `wiring.
 
 | Soru | Karar | Neden |
 |---|---|---|
-| HTTP bir yüzey mi? | Hayır. `interface/http` **taşıma çekirdeğidir**: sunucu, ortak zincir, hata tablosu, `deps.py`. Rota taşımaz. | HTTP üstünden giren birden çok yüzey var (api, admin, webhooks, realtime, mcp); ortak olan tek yerde durur. |
+| HTTP bir yüzey mi? | Hayır. `interface/http` **taşıma çekirdeğidir**: sunucu, ortak zincir, hata tablosu, `deps.py`, `security/`. Rota ve feature bilmez. | HTTP üstünden giren birden çok yüzey var (api, admin, webhooks, realtime, mcp); ortak olan tek yerde durur. |
 | Webhook'lar api'nin içinde mi? | Hayır. `interface/webhooks` **ayrı yüzey paketidir**, api'nin yanında durur ve aynı çekirdeği kullanır. | Kimlik doğrulaması (imza, oturum değil), zinciri (replay, dedupe), hata davranışı (hızlı 2xx) ve ölçeklenmesi farklı. |
 | Ayrı paketse ayrı süreç mi? | Küçükken **aynı süreç**: `main.py` bütün HTTP yüzeylerini tek uygulamada önekleriyle bağlar. Büyüyünce **ayrı süreç**: `python -m app.main http webhooks`. Kod değişmez, yalnız dağıtım. | Paket sınırı kodun sınırıdır, süreç sınırı dağıtımın. İkisi ayrı karar. |
 | Yüzeyler birbirini kullanabilir mi? | Hayır (B2). Yüzey yalnız `interface/http` çekirdeğini import eder; çekirdek hiçbir yüzeyi bilmez (B2). Birleştirme `main.py`'de. | Bir yüzeyi ayrı sürece taşırken diğerlerini sürüklememek için. |
