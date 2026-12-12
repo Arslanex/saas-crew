@@ -246,12 +246,7 @@ class Plan:
         pid, ph, t = self.find(tid)
         top = self.tiers(t)[1]
         out: dict[str, str] = {}
-        pool = dict(ph["tasks"])
-        if pid == LANE:   # şerit işi borcunu etkin fazın uç görevine bırakabilir
-            for qid, q in self.live().items():
-                if qid != LANE and q.get("status") == "active":
-                    pool.update(q["tasks"])
-        for oid, o in pool.items():
+        for oid, o in self.with_active(pid, ph).items():
             if oid == tid or o.get("status") in FINISHED:
                 continue
             for f in o.get("flows") or []:
@@ -425,20 +420,31 @@ class Plan:
     def lane_fits(self, kind: str, touches: list[str]) -> None:
         """Şerit küçük düzeltme taşır: mimari görev ve envanterde olmayan paket bir fazın arch görevidir."""
         if kind == "arch":
-            raise self.c.Refuse("mimari görev bakım şeridine girmez: bir faza --kind arch ile ekle", 2)
+            raise self.c.Refuse("mimari görev bakım şeridine girmez: bir faza --kind arch ile ekle (ajan: nightshift flag <iş> ... --backlog)", 2)
         _, cfg, _ = self.std()
         for p in touches:
             layer, _, name = p.partition("/")
             inv = cfg.inventory.get(layer) if cfg is not None else None
             if inv is not None and name and name not in inv:
-                raise self.c.Refuse(f"{p} envanterde yok: yeni paket bakım düzeltmesi değil; bir faza --kind arch görevi olarak ekle", 2)
+                raise self.c.Refuse(f"{p} envanterde yok: yeni paket bakım düzeltmesi değil; bir faza --kind arch görevi olarak ekle "
+                                   "(ajan: nightshift flag <iş> ... --backlog)", 2)
+
+    def with_active(self, pid: str, ph: dict) -> dict:
+        """Fazın görevleri; şeritte ayrıca etkin fazınkiler (şerit işi borcunu ve bayrağını oraya bırakabilir)."""
+        pool = dict(ph["tasks"])
+        if pid == LANE:
+            for qid, q in self.live().items():
+                if qid != LANE and q.get("status") == "active":
+                    pool.update(q["tasks"])
+        return pool
 
     def ensure_lane(self) -> None:
         """Bakım şeridini ilk görevde açar (dosyası silindiyse yeniden): faz dışı küçük düzeltmeler; faz geçişini tutmaz."""
         index = self.index()
         if LANE in index and (self.dir / f"{LANE}.yaml").exists():
             return
-        self.save(LANE, {"title": "Bakım şeridi", "goal": "faz dışı küçük düzeltmeler", "exit": [], "status": "lane", "tasks": {}})
+        if not (self.dir / f"{LANE}.yaml").exists():   # index satırı kaybolmuş ama dosya duruyorsa görevleri korunur
+            self.save(LANE, {"title": "Bakım şeridi", "goal": "faz dışı küçük düzeltmeler", "exit": [], "status": "lane", "tasks": {}})
         index[LANE] = {"title": "Bakım şeridi", "status": "lane"}   # dosya önce: index'te olup dosyası olmayan şerit planı kilitlerdi
         self.write_index(index)
 
@@ -455,6 +461,8 @@ class Plan:
         touches, drop_flows, drop_after = touches or [], drop_flows or [], drop_after or []
         for x in touches:
             self.validate_touch(x)
+        if pid == LANE:   # yazmadan önce: reddedilen genişleme dosyada kalmasın
+            self.lane_fits(t.get("kind") or "fix", [x for x in touches if x not in (t.get("touches") or [])])
         unknown = [f for f in drop_flows if f not in (t.get("flows") or [])]
         if unknown:
             raise self.c.Refuse(f"{tid} bu akışı taşımıyor: {unknown[0]} (akışları: {', '.join(t.get('flows') or []) or 'yok'})", 2)
@@ -479,7 +487,6 @@ class Plan:
         ap = approval(ph)
         now = self.risky(tid, t)
         if pid == LANE and widened:
-            self.lane_fits(t.get("kind") or "fix", widened)
             if t.get("status") in ("todo", "failed"):   # şerit onayı görev başına: kapsam genişleyince yeniden onay
                 self.set_task(tid, status="proposed")
                 notes.append(f"kapsam genişledi: {tid} yeniden onay bekliyor (nightshift plan approve {tid})")
@@ -1681,13 +1688,9 @@ def flag_target(c, pl: Plan, pid: str, ph: dict, src: str, target: str, why: str
         touches, flows, kind = [f"features/{flow_id(target).split('.')[0]}"], [target], "arch"
     else:
         raise c.Refuse(f"hedef katman/paket ya da akış olmalı: {target}", 2)
-    pool = dict(ph["tasks"])
-    if pid == LANE:   # şerit işinin bayrağı etkin fazdaki aynı paket görevine de bağlanır
-        for qid, q in pl.live().items():
-            if qid != LANE and q.get("status") == "active":
-                pool.update(q["tasks"])
+    if pid == LANE:
         kind = "fix" if kind == "build" else kind
-    for uid, u in pool.items():   # src'yi bekleyen görev aday değildir (after ya da bayrakla): karşılıklı kilit olur
+    for uid, u in pl.with_active(pid, ph).items():   # src'yi bekleyen görev aday değildir (after ya da bayrakla): karşılıklı kilit olur
         if uid != src and u.get("status") not in FINISHED and set(touches) & set(u.get("touches") or []) \
                 and (u.get("kind") == kind or (pid == LANE and {u.get("kind"), kind} <= {"build", "fix"})) \
                 and src not in (u.get("after") or []) and u.get("on") != src:

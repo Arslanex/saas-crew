@@ -969,6 +969,8 @@ class AutonomousPlan(unittest.TestCase):
         nxt = r.out("next")
         self.assertLess(nxt.index("P1-I01"), nxt.index("M-I01"))                     # faz görevi önce
         self.assertIn("M    şerit    Bakım şeridi: 1 açık", r.out("plan"))
+        self.assertNotEqual(r.nightshift("plan", "edit", "M-I01", "--touch", "infra/brandnew", ok=False).returncode, 0)
+        self.assertNotIn("brandnew", (r.root / ".claude/plan/M.yaml").read_text())     # reddedilen genişleme yazılmaz
         r.out("take", "P1-I01")
         r.out("take", "M-I01")
         change(r, "W-0001", "src/app/infra/store/client.py")
