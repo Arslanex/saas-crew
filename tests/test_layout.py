@@ -713,6 +713,11 @@ class Resources(unittest.TestCase):
         self.assertEqual(dup('resources:\n  "db": {via: a}\n  db: {via: b}\n'), ["db"])
         self.assertEqual(dup("resources:\n  db: {via: a}\n  mail: {via: b}\nnotes:\n  db: ana\n"), [])
         self.assertEqual(dup("meta:\n  owner: me\nresources:\n  owner: {via: a}\n"), [])
+        self.assertEqual(dup("resources:\n  -db: {via: a}\n  -db: {via: b}\n  x:\n    - y: 1\n    - y: 2\n"), ["-db"])
+        self.p.write("arch/resources.yaml", "resources:\n  db: {kind: a,\n    via: database}\n")
+        self.assertTrue(any("tek satırda yazılır" in m for _, m in self.rs()))
+        (self.p.root / "arch/resources.yaml").write_text("\ufeffresources:\n  db: {via: database}\n", encoding="utf-8")
+        self.assertFalse(any("infra/database" in w for w, _ in self.rs()))   # BOM'lu kayıt okunur
         self.p.write("arch/resources.yaml", "---\nresources:\n  mail: {kind: email-api, via: [mailer]}\n  db: {via: database, env: [DATABASE_URL]}\n"
                                             "  authsaas: {via: authsaas, status: removed, decision: kimlik}\n")
         self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: kimlik, choice: kendi, status: Superseded}\n")

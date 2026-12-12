@@ -17,7 +17,7 @@ def read(project: Path, parse) -> tuple[dict | None, str | None]:
     path = project / FILE
     if not path.is_file():
         return None, None
-    text = re.sub(r"\A(\s*#[^\n]*\n)*\s*---[ \t]*\n", "", path.read_text(encoding="utf-8"))   # belge işareti
+    text = re.sub(r"\A(\s*#[^\n]*\n)*\s*---[ \t]*\n", "", path.read_text(encoding="utf-8-sig"))   # BOM ve belge işareti
     if len(re.findall(r"(?m)^resources\s*:", text)) > 1:   # okuyucu yalnız sonuncuyu görür
         return None, "resources anahtarı birden çok kez yazılmış; tek resources: altında birleştir"
     twice = duplicates(text)
@@ -26,7 +26,8 @@ def read(project: Path, parse) -> tuple[dict | None, str | None]:
     try:
         data = parse(text)
     except Exception as exc:  # noqa: BLE001
-        hint = " (akış eşlemesi {...} tek satırda yazılır)" if "{" in str(exc) else ""
+        broken = any(ln.count("{") > ln.count("}") for ln in text.splitlines())   # satır kıran akış eşlemesi
+        hint = " (akış eşlemesi {...} tek satırda yazılır)" if broken else ""
         return None, f"okunamadı: {exc}{hint}"
     if data is None:
         return {}, None
@@ -57,7 +58,7 @@ def duplicates(text: str) -> list[str]:
         return []
     ind = min(len(ln) - len(ln.lstrip()) for ln in block)
     names = [m.group(2) for ln in block if len(ln) - len(ln.lstrip()) == ind
-             for m in [re.match(r"\s*([\"']?)([^\s\"'#:-][^\"':#]*?)\1\s*:", ln)] if m]
+             for m in [re.match(r"\s*(?!-\s)([\"']?)([^\s\"'#:][^\"':#]*?)\1\s*:", ln)] if m]
     return sorted({n for n in names if names.count(n) > 1})
 
 
@@ -203,8 +204,8 @@ def view(rows: dict | None, only: str | None, infra: list[str], used: dict[str, 
         if _status(spec) == "removed":
             head += f"  KALDIRILDI (karar: {spec.get('decision') or '?'})"
         lines.append(head)
-        via = str(spec.get("via") or "")
-        if via:
+        via = spec.get("via") or ""
+        if via and isinstance(via, str):
             ext = externals(f"infra/{via}") if via in infra else []
             lines.append(f"  paket    infra/{via}" + ("" if via in infra else " (envanterde yok)")
                          + (f"; dış kütüphane: {', '.join(ext)}" if ext else ""))
