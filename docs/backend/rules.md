@@ -895,11 +895,7 @@ uyarı  [DB] src/app/infra/database/engine.py: create_engine hide_parameters=Tru
 
 ### RS: dış kaynak kaydı
 
-**Ne denetler.** Yalnız `arch/resources.yaml` varsa ([arch-files.md](../arch-files.md#archresourcesyaml)):
-- Etkin kaynağın `via` paketi infra envanterinde yok; envanterdeki bir infra paketi hiçbir kaynağa bağlı değil (`telemetry` sayılmaz).
-- Kaynağın bağlantı anahtarını (`env`) kod okumuyor (`config/settings.py` Settings alanı ya da doğrudan okuma) ya da anahtar örnek ortam dosyasında (`.env.example`) yok.
-- `status: removed` kaynağın paketi envanterde duruyor, anahtarı kodda okunuyor ya da örnek ortam dosyasında duruyor; kaldırma kararı (`decision`) yazılmamış ya da `arch/decisions.yaml`'da yok.
-- Kayıt bozuk: eşleme değil, bilinmeyen alan, geçersiz `status`, büyük harfli olmayan anahtar.
+**Ne denetler.** Yalnız `arch/resources.yaml` varsa, kaydı kodla, örnek ortam dosyasıyla ve karar kaydıyla; hangi alanın nasıl denetlendiği [arch-files.md](../arch-files.md#archresourcesyaml) tablosunda. Bozuk kayıt (eşleme değil, yinelenen anahtar ya da kaynak, bilinmeyen alan, geçersiz `status`) da RS'dir.
 
 **Neden.** Terk edilen sağlayıcının paketi kodda kalır, bağlantı anahtarı dağıtımda eksik kalır ve çalışma anında ortaya çıkar; "bu proje dışarıda kimle konuşuyor" sorusu beş dosya okunarak cevaplanır. Kayıt isteğe bağlı olduğu için uyarıdır.
 

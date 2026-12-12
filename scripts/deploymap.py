@@ -228,6 +228,11 @@ def env_reads(text: str) -> set[str]:
 WORKER = re.compile(r"(?<![-\w])worker(?![-\w])")   # app.main worker, app.worker; --worker-class değil
 
 
+def example_keys(paths: list[Path]) -> set[str]:
+    """Örnek ortam dosyalarındaki anahtar adları (değer okunmaz)."""
+    return {m for p in paths for m in re.findall(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", _read(p))}
+
+
 def drift_warnings(project: Path, walk: dict[str, list[Path]] | None = None) -> list[tuple[str, str, str]]:
     """P11: kodda okunan ortam değişkeni hiçbir .env.example'da yok; kodda iş ya da zamanlanmış iş var (arch/runtime.yaml)
     ama dağıtımın compose dosyalarında worker süreci yok. Kod görevleri bunları ekler, dağıtım geride kalır."""
@@ -237,7 +242,7 @@ def drift_warnings(project: Path, walk: dict[str, list[Path]] | None = None) -> 
     for path in walk["code"]:
         for n in sorted(env_reads(_read(path))):
             read.setdefault(n, path.relative_to(project).as_posix())
-    known = {m for p in walk["env"] for m in re.findall(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", _read(p))}
+    known = example_keys(walk["env"])
     missing = sorted(set(read) - known)
     if missing:
         where = walk["env"][0].relative_to(project).as_posix() if walk["env"] else ".env.example (yok)"

@@ -1609,7 +1609,7 @@ Bu beş komut `nightshift` içinden çağrılır ama kendi betiği ve belgesi va
 
 ### nightshift layout
 
-Mimari standardı (`arch/`) denetleyen, harita okuyan ve iskelet açan komut ailesi: `check`, `scaffold`, `anchor`, `verify`, `flow`, `audit`, `plan`, `impact`, `ownership`, `baseline`, `init`, `facts`, `packages`, `review`, `reviews`, `flow-diff`, `flows-migrate`, `deploy`, `deploy-init`, `draft`, `api`, `find`, `errors`. İş worktree'sinden çağrılırsa o ağaç denetlenir (yazarın değişiklikleri oradadır), değilse proje kökü. Hepsi [layout.md](layout.md)'de.
+Mimari standardı (`arch/`) denetleyen, harita okuyan ve iskelet açan komut ailesi: `check`, `scaffold`, `anchor`, `verify`, `flow`, `audit`, `plan`, `impact`, `ownership`, `baseline`, `init`, `facts`, `packages`, `review`, `reviews`, `flow-diff`, `flows-migrate`, `deploy`, `deploy-init`, `draft`, `api`, `find`, `errors`, `system`. İş worktree'sinden çağrılırsa o ağaç denetlenir (yazarın değişiklikleri oradadır), değilse proje kökü. Hepsi [layout.md](layout.md)'de.
 
 ### nightshift plan
 

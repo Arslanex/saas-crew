@@ -711,7 +711,7 @@ nightshift layout: feature envanterde yok: nope (envanter: identity)
 
 ### nightshift layout system
 
-**Ne yapar.** Dış kaynakları (`arch/resources.yaml`) koddan türetilen kanıtla tek ekranda gösterir: kaynak → infra paketi (dış kütüphane ve sürümü) → onu kullanan paketler → bağlantı ortam anahtarı (kodda nerede, örnek ortam dosyasında var mı) → compose servisi ve portu. Kaynağa bağlı olmayan ortam anahtarlarını ve `RS` sapmalarını sona ekler. Yazmaz. Kayıt yoksa infra paketlerinden bir taslak basar (türü, anahtarları ve kaldırılanları insan yazar).
+**Ne yapar.** Dış kaynakları (`arch/resources.yaml`) koddan türetilen kanıtla tek ekranda gösterir: kaynak → infra paketi (dış kütüphane ve sürümü) → onu kullanan paketler → bağlantı ortam anahtarı (kodda nerede, örnek ortam dosyasında var mı) → compose servisi ve portu. Kaynağa bağlı olmayan ortam anahtarlarını ve `RS` sapmalarını sona ekler. Yazmaz. Kayıt yoksa kaynak olabilecek infra paketlerini (dış kütüphaneleriyle) ve koddaki ortam anahtarlarını listeler; kaydı insan yazar.
 
 **Kim çalıştırır.** Herkes.
 
@@ -733,9 +733,9 @@ db  postgres  kritik
 sapma yok
 ```
 
-Compose servisi adı kaynak ya da paket adıysa, ya da imajı kaynağın türüyle başlıyorsa (`postgres:16` → `kind: postgres`) eşleşir.
+Compose servisinin adı kaynağın adı, paketi ya da türüyse, ya da imaj adı türüyle aynıysa (`postgres:16` → `kind: postgres`) eşleşir.
 
-**Çıkış kodları.** 0 · 2 kaynak kayıtta yok ya da kayıt okunamadı.
+**Çıkış kodları.** 0 · 2 kaynak kayıtta yok, kayıt yokken `--resource` verildi ya da kayıt okunamadı.
 
 ### nightshift layout packages
 

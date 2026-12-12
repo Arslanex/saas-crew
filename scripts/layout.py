@@ -319,20 +319,22 @@ def resource_inputs(cfg: Cfg, files: dict[str, str]):
     rs, dm = resources(), deploymap()
     rows, bad = rs.read(cfg.project, NIGHTSHIFT.parse_yaml)
     env_files = dm._walk(cfg.project)["env"]
-    return rows, bad, rs.code_env(files, dm.env_reads), rs.example_env(cfg.project, env_files), bool(env_files)
+    return rows, bad, rs.code_env(files, dm.env_reads), dm.example_keys(env_files), bool(env_files)
 
 
-def resource_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
+def resource_warnings(cfg: Cfg, files: dict[str, str], inputs=None) -> list[Violation]:
     """RS (issue #15, uyarı): arch/resources.yaml varsa kodla, örnek ortam dosyasıyla ve karar kaydıyla karşılaştırılır."""
     rs = resources()
-    if not (cfg.project / rs.FILE).is_file():
+    if inputs is None and not (cfg.project / rs.FILE).is_file():
         return []
-    rows, bad, code, example, has_example = resource_inputs(cfg, files)
+    rows, bad, code, example, has_example = inputs or resource_inputs(cfg, files)
     if bad:
         return [("RS", rs.FILE, f"{bad} (uyarı)")]
-    decisions, _ = NIGHTSHIFT.read_decisions_file(cfg.project / "arch/decisions.yaml")
-    return rs.warnings(rows, cfg.inventory.get("infra", []), code, example, has_example,
-                       {str(d.get("subject")) for d in decisions})
+    if rows is None:
+        return []
+    decisions, dbad = NIGHTSHIFT.read_decisions_file(cfg.project / "arch/decisions.yaml")
+    live = None if dbad else {str(d.get("subject")) for d in decisions if d.get("status") not in ("superseded", "open")}
+    return rs.warnings(rows, cfg.inventory.get("infra", []), code, example, has_example, live)
 
 
 def compose_services(project: Path) -> list[tuple[str, dict]]:
@@ -2451,14 +2453,15 @@ def code_command(project: Path, args) -> int:
             return 0
         if args.cmd == "system":   # issue #15: dış kaynaklar
             files = {r: (cfg.src / cfg.real(r)).read_text(encoding="utf-8", errors="replace") for r in list_files(cfg)}
-            rows, bad, code, example, _ = resource_inputs(cfg, files)
+            inputs = resource_inputs(cfg, files)
+            rows, bad, code, example, _ = inputs
             if bad:
                 raise LayoutError(f"{resources().FILE}: {bad}")
             af, used = archfacts(), proj.graph()[1]
             try:
                 say("\n".join(resources().view(rows, args.resource, cfg.inventory.get("infra", []), used,
                                                 lambda pkg: [af.with_version(proj, e) for e in af._externals(proj, pkg)],
-                                                code, example, compose_services(cfg.project), resource_warnings(cfg, files))))
+                                                code, example, compose_services(cfg.project), resource_warnings(cfg, files, inputs))))
             except ValueError as exc:
                 raise LayoutError(str(exc)) from None
             return 0

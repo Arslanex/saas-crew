@@ -101,7 +101,7 @@ Hiçbir ajan şunları yapamaz: `git push`, PR açmak (`gh pr`), sürüm yayıml
 
 Ana oturum da aynı çizgide durur. nightshift projesinde her oturumun başında eklenti bir izin tablosu verir. Tablo eklentiyle geldiği için eklenti güncellenince her projede kendiliğinden güncellenir. Dört bölümden oluşur:
 
-**Sormadan yapılır (okuma ve ölçme):** `nightshift layout check`, `audit`, `verify`, `flow`, `anchor`, `api`, `find`, `errors`, `plan`, `impact`, `packages`, `reviews`, `flow-diff`, `deploy`; `nightshift plan` (görüntüleme), `nightshift next`, `nightshift digest`; `git status`, `diff`, `log`; kod ve test dosyalarını okumak; testleri koşmak; `nightshift env keys` ve `nightshift env check`.
+**Sormadan yapılır (okuma ve ölçme):** `nightshift layout check`, `audit`, `verify`, `flow`, `anchor`, `api`, `find`, `errors`, `plan`, `impact`, `packages`, `reviews`, `flow-diff`, `deploy`, `system`; `nightshift plan` (görüntüleme), `nightshift next`, `nightshift digest`; `git status`, `diff`, `log`; kod ve test dosyalarını okumak; testleri koşmak; `nightshift env keys` ve `nightshift env check`.
 
 **Senin açık onayını ister (her biri ayrı sorulur, bir onay sonrakine geçmez):**
 

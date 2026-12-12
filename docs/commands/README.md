@@ -86,6 +86,7 @@ Projenin `arch/` haritasını okur, denetler ve yazar. Ayrıntı: [layout.md](la
 | `api` | Bir paketin dış yüzeyi (imzalar) | ✓ | — |
 | `find` | Bir adın tanımlı olduğu yer | ✓ | — |
 | `errors` | Bir özelliğin hata kodları | ✓ | — |
+| `system` | Dış kaynaklar (`arch/resources.yaml`): paket, kullananlar, ortam anahtarı, compose; sapmalar | ✓ | — |
 | `audit` | Sağlık tablosu (yapı, kapsam, test bağı) | ✓ | — |
 | `draft` | Akışı olmayan özellik için akış taslağı | ✓ | — |
 | `review` | Paket kartının insan gözden geçirmesini kaydet | ✓ | — |
@@ -95,7 +96,7 @@ Projenin `arch/` haritasını okur, denetler ve yazar. Ayrıntı: [layout.md](la
 | `deploy` | Dağıtım bloğunu ve dosyalarını denetle | ✓ | ✓ |
 | `deploy-init` | Dağıtım iskeletini yaz | ✓ | ✓ |
 
-Frontend'de çalışmayan komut 2 ile çıkar: `flow`, `plan`, `impact`, `api`, `find` ve `errors` `<komut> frontend için yok; anchor ve verify var` der; `audit` `nightshift layout verify kullan`, `baseline` (yazarken) `taban listesi yalnız backend için` der. Frontend standardı: [../frontend/overview.md](../frontend/overview.md).
+Frontend'de çalışmayan komut 2 ile çıkar: `flow`, `plan`, `impact`, `api`, `find`, `errors` ve `system` `<komut> frontend için yok; anchor ve verify var` der; `audit` `nightshift layout verify kullan`, `baseline` (yazarken) `taban listesi yalnız backend için` der. Frontend standardı: [../frontend/overview.md](../frontend/overview.md).
 
 ## Diğer komutlar
 

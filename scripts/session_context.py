@@ -34,7 +34,7 @@ def table() -> str:
         "nightshift izin tablosu (bu proje nightshift ile yönetiliyor; arch/architecture.yaml var). Ana oturum bu tabloya göre davranır.",
         "",
         "Sormadan yapılır (okuma ve ölçme):",
-        "- nightshift layout check, audit, verify, flow, anchor, api, find, errors, plan, impact, packages, reviews, flow-diff, deploy; nightshift plan (görüntüleme), nightshift next, nightshift digest.",
+        "- nightshift layout check, audit, verify, flow, anchor, api, find, errors, plan, impact, packages, reviews, flow-diff, deploy, system; nightshift plan (görüntüleme), nightshift next, nightshift digest.",
         "- git status, diff, log; kod ve test dosyalarını okumak; testleri koşmak.",
         "- nightshift env keys, nightshift env check: .env anahtar adları, dolu/boş, örnekteki açıklama ve eksikler (değer basmaz). "
         ".env dosyasını Read, cat ya da grep ile okuma: değer konuşmaya girer; kullanıcı açıkça isterse bile önce nightshift env ile yetinmeyi öner.",

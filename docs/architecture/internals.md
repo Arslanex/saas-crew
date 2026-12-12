@@ -93,6 +93,7 @@ Ajanın projeyi dosya dosya gezmeden bilmesi için. Kalıcı mimari bilgisi tek 
 | `arch/architecture.yaml` | katmanlar, envanter, `owns` (her veri tek feature'ın), `tests` (kök, gruplar, koşma komutu); standart dışı projede `layout: mapped` ve `map:` | insan onayıyla |
 | `arch/flows/<feature>/<kavram yolu>.yaml` | akış niyeti; feature başına tek klasör, dosya adı feature'ın koddaki alt paket yolunu noktayla izler (düz feature: `<feature>/<feature>.yaml`; `features/billing/catalog/admin/` → `billing/catalog.admin.yaml`; alt klasör F0 hatası), anahtar noktasız kısa ad, kimlik `<feature>.<kavram yolu>.<ad>`, dosya başına en çok 12 akış (FS uyarısı); eski tek dosya ve iç içe klasör düzeni F0 hatasıdır, `nightshift layout flows-migrate` taşır (kimlik değişmez); okumak için `nightshift layout flow <kimlik>`: entry, service, steps (kod sırasıyla; aşağıda), outcomes (ok: returns, writes; hata ve sessiz dallar; her dalın testi) | insan onayıyla |
 | `arch/decisions.yaml` | mimari kararlar: konu, seçim, gerekçe, tarih (keşif cevapları dahil; yeniden keşif bunları önceki cevap sayar) | yalnız insan onayıyla |
+| `arch/resources.yaml` | dış kaynaklar: tür, kullanan infra paketi (`via`), bağlantı anahtarları, kaldırılanlar ve kararı (isteğe bağlı; `nightshift layout system`, RS) | insan onayıyla |
 | `arch/baseline.json` | dondurulmuş ihlaller (yalnız küçülür) | araç |
 | `arch/entries.yaml` | dışa açık her giriş (HTTP, CLI, iş, zamanlanmış iş, webhook, ws, tool, event): kod yeri, auth, akış, test sayısı | koddan türetilir (`nightshift layout facts`) |
 | `arch/auth.yaml` | auth kanıtları (çerez, bearer, jwt, totp, parola özeti… dosya:satır), koruyucular ve uç sayıları, ara katman önekleri, açık uçlar | koddan türetilir |
@@ -102,7 +103,7 @@ Ajanın projeyi dosya dosya gezmeden bilmesi için. Kalıcı mimari bilgisi tek 
 | `arch/packages/<katman>.<paket>.yaml` | paket kartı: amaç, tür (pure, engine, adapter, data, feature), `depends`, `used_by`, `ports`, `operations` (in, out, raises, effects, flows, used_by, tests, kod yeri), `types`; `depends.external` dış kütüphaneleri kilit dosyasındaki (`uv.lock`, `poetry.lock`, `requirements.txt`) kurulu sürümle yazar; insan alanları `contracts`, `notes` ve `review {state, at, hash}` yeniden üretimde korunur | koddan türetilir; `review` yalnız `nightshift layout review` (insan) |
 | paket `__init__.py` | ilk satır amaç, `__all__` yüzey | writer |
 
-Aynı bilgi iki dosyada durmaz: niyet `flows/`, karar `decisions.yaml`, geri kalan her şey koddan türetilir ve elle düzenlenmez. Türetilmiş dosyada elle değişiklik bir sonraki `facts` ile silinir (kartın insan alanları hariç).
+Aynı bilgi iki dosyada durmaz: niyet `flows/`, karar `decisions.yaml`, dış kaynak `resources.yaml`, geri kalan her şey koddan türetilir ve elle düzenlenmez. Türetilmiş dosyada elle değişiklik bir sonraki `facts` ile silinir (kartın insan alanları hariç).
 
 Adım biçimi (testin neyi kontrol edeceği buradan okunur). Her adım tek satırdır ve kodun sırasını izler:
 

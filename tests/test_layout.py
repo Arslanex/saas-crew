@@ -643,12 +643,12 @@ class Resources(unittest.TestCase):
         self.assertEqual(self.rs(), [])
         out = self.p.cli("system")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("mailer: {kind:", out.stdout)
-        self.assertNotIn("telemetry:", out.stdout)   # süreç kurulumu kaynak sayılmaz
+        self.assertIn("\n  mailer\n", out.stdout)
+        self.assertNotIn("telemetry", out.stdout)   # süreç kurulumu kaynak sayılmaz
 
     def test_record_drift(self):
         self.p.write("arch/resources.yaml", """resources:
-  db: {kind: postgres, via: database, env: [DATABASE_URL], critical: true}
+  db: {kind: postgres, via: database, env: [DATABASE_URL]}
   mailer: {kind: email-api, via: mailer, env: [MAIL_TOKEN, MAIL_FROM]}
   authsaas: {kind: saas-api, via: authsaas, env: [AUTH_KEY], status: removed}
   cache: {kind: redis, via: cache, env: [redis_url], colour: red}
@@ -679,11 +679,40 @@ class Resources(unittest.TestCase):
                                             "  authsaas: {via: authsaas, status: removed, decision: kimlik}\n")
         rs = self.rs()
         self.assertIn(("infra/mailer", "hiçbir kaynağa bağlı değil: arch/resources.yaml'a kaynağını yaz (via: mailer) (uyarı)"), rs)
-        self.assertTrue(any("kararı arch/decisions.yaml'da yok: kimlik" in m for _, m in rs), rs)
+        self.assertTrue(any("kararı arch/decisions.yaml'da yok ya da geçerli değil (açık, yerine geçilmiş): kimlik" in m for _, m in rs), rs)
+        self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: kimlik, choice: kendi, status: superseded}\n")
+        self.assertTrue(any("kararı arch" in m for _, m in self.rs()))   # yerine geçilmiş karar bağ değildir
         self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: kimlik, choice: kendi}\n")
         self.assertFalse(any("kararı" in m for _, m in self.rs()))
-        self.p.write("arch/resources.yaml", "resources: [db]\n")
-        self.assertEqual([m for _, m in self.rs()], ["resources bir eşleme olmalı (ad: {kind, via, env}) (uyarı)"])
+        for text, msg in (("resources: [db]\n", "resources bir eşleme olmalı (ad: {kind, via, env}) (uyarı)"),
+                          ("- a\n", "kök bir eşleme olmalı: resources: {ad: {kind, via, env}} (uyarı)"),
+                          ("resources:\n  db: {via: database}\nresources:\n  x: {via: x}\n",
+                           "resources anahtarı birden çok kez yazılmış; tek resources: altında birleştir (uyarı)"),
+                          ("resources:\n  db: {via: database}\n  db: {via: mailer}\n", "aynı kaynak birden çok kez yazılmış: db (uyarı)")):
+            self.p.write("arch/resources.yaml", text)
+            self.assertEqual([m for _, m in self.rs()], [msg], text)
+
+    def test_provider_swap_keeps_shared_package(self):
+        """Sağlayıcı değişir, paket ve anahtar kalır: kaldırılan kaynak etkin olanın paketini sildirmez."""
+        self.p.write(".env.example", "DATABASE_URL=x\nMAIL_TOKEN=\n")
+        self.p.write("arch/decisions.yaml", "decisions:\n  - {subject: e-posta sağlayıcı, choice: yeni}\n")
+        self.p.write("arch/resources.yaml", """resources:
+  db: {kind: postgres, via: database, env: [DATABASE_URL]}
+  mail: {kind: email-api, via: mailer, env: [MAIL_TOKEN]}
+  oldmail: {kind: email-api, via: mailer, env: [MAIL_TOKEN], status: removed, decision: e-posta sağlayıcı}
+  auth: {kind: saas-api, via: authsaas, env: [AUTH_KEY], status: gone}
+""")
+        msgs = [m for _, m in self.rs()]
+        self.assertFalse([m for m in msgs if m.startswith("oldmail")], msgs)
+        self.assertIn("auth: status 'gone' geçersiz; active ya da removed (uyarı)", msgs)
+        self.assertFalse([m for m in msgs if "infra/authsaas" in m or "hiçbir" in m], msgs)   # geçersiz satır da paketi bağlar
+
+    def test_doc_example_parses(self):
+        text = (PKG / "docs/arch-files.md").read_text(encoding="utf-8")
+        block = text[text.index("## arch/resources.yaml"):]
+        block = block[block.index("```yaml") + 7:]
+        self.p.write("arch/resources.yaml", block[:block.index("```")])
+        self.assertFalse([m for _, m in self.rs() if "okunamadı" in m or "bilinmeyen" in m or "eşleme" in m])
 
 
 class LibRules(unittest.TestCase):

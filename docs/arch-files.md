@@ -143,20 +143,21 @@ Bir karar belirli paketleri ya da akışları bağlıyorsa satıra isteğe bağl
 ```yaml
 # Dış kaynaklar: niyet, insan onaylı. Servis ve kütüphane eşlemesi koddan türetilir (nightshift layout system).
 resources:
-  db:       {kind: postgres, via: database, env: [DATABASE_URL], critical: true,
-             envs: {development: "docker, port 5432", production: "yönetilen postgres"}}
-  mailer:   {kind: email-api, via: mailer, env: [MAIL_TOKEN], endpoint: "sağlayıcının gönderim ucu"}
-  calendar: {kind: saas-api, via: calendar, env: [CAL_KEY, CAL_SECRET], direction: both, inbound: "webhooks/calendar"}
+  db:       {kind: postgres, via: database, env: [DATABASE_URL], note: "kritik; geliştirmede docker, canlıda yönetilen"}
+  mailer:   {kind: email-api, via: mailer, env: [MAIL_TOKEN]}
+  calendar: {kind: saas-api, via: calendar, env: [CAL_KEY, CAL_SECRET], note: "gelen: webhooks/calendar"}
   authsaas: {kind: saas-api, via: authsaas, env: [AUTH_KEY], status: removed, decision: "kimlik sağlayıcı"}
 ```
+
+Her kaynak tek satırlık akış eşlemesidir (`{...}` satır kırılmaz) ya da girintili blok.
 
 | Alan | Anlamı | Denetlenir mi |
 |---|---|---|
 | `via` | Kaynağı kullanan infra paketinin adı | Evet: envanterde olmalı; envanterdeki her infra paketi bir kaynağa bağlı olmalı (`telemetry` süreç kurulumudur, sayılmaz) |
 | `env` | Bağlantı ortam anahtarları | Evet: kod okumalı (Settings alanı ya da doğrudan okuma), örnek ortam dosyasında (`.env.example`) olmalı |
-| `status` | `active` (varsayılan) ya da `removed` | Kaldırılan kaynağın paketi, kodda okunan ya da örnek ortam dosyasında duran anahtarı uyarı verir |
-| `decision` | Kaldırma kararının konusu (`arch/decisions.yaml` `subject`) | Evet: `removed` kaynakta olmalı ve karar kaydında bulunmalı |
-| `kind`, `critical`, `endpoint`, `direction` (`out`, `in`, `both`), `inbound`, `envs`, `note` | Okuyan için | Hayır; `nightshift layout system` gösterir |
+| `status` | `active` (varsayılan) ya da `removed` | Kaldırılan kaynağın paketi, kodda okunan ya da örnek ortam dosyasında duran anahtarı uyarı verir; etkin bir kaynağın da kullandığı paket ve anahtar sayılmaz (sağlayıcı değişimi) |
+| `decision` | Kaldırma kararının konusu (`arch/decisions.yaml` `subject`) | Evet: `removed` kaynakta olmalı, karar kaydında bulunmalı ve açık ya da yerine geçilmiş olmamalı |
+| `kind`, `note` | Tür (compose eşleşmesinde de kullanılır) ve serbest not (kritiklik, ortam farkı, gelen uç) | Hayır; `nightshift layout system` gösterir |
 
 Sapmalar `nightshift layout check`'te `RS` uyarısıdır ([backend/rules.md](backend/rules.md)). `nightshift layout system` kaynak → infra paketi → kullanan paketler → ortam anahtarı → compose servisi zincirini ve sapmaları gösterir; dosya yoksa infra paketlerinden bir taslak basar.
 
