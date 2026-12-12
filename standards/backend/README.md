@@ -44,7 +44,7 @@ bootstrap ─▶ infra, features                süreç ömürlü nesneleri bir 
 4. En az iki katman kullanır ya da standart onu her projede gerekli sayar.
 5. Seyrek değişir: herkes ona bağlı olduğu için değişikliği pahalıdır.
 
-**İskeletle gelenler:** `errors` (iş hatası tabanı `AppError` ve sağlayıcı hata ailesi `ProviderError`, `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`), `actor`, `events`, `clock` (zaman standardı: `Clock` protokolü, `SystemClock`, saat dilimi farkında UTC, ISO "Z" yazımı), `ids` (zaman sıralı UUIDv7: `new_id()`), `context` (istek ve iş bağlamı: istek kimliği, correlation, causation, aktör, kiracı; HTTP ara katmanı ve worker yazar, kayıt satırı okur).
+**İskeletle gelenler:** `errors` (iş hatası tabanı `AppError` ve sağlayıcı hata ailesi `ProviderError`, `RateLimited`, `Unavailable`, `Rejected`, `Misconfigured`), `actor`, `events`, `clock` (zaman standardı: `Clock` protokolü, `SystemClock`, saat dilimi farkında UTC, ISO "Z" yazımı), `ids` (zaman sıralı UUIDv7: `new_id()`), `context` (istek ve iş bağlamı: istek kimliği, correlation, causation, aktör, kiracı; HTTP ara katmanı yazar, kayıt satırı ve olay zarfı okur).
 
 **İhtiyaç doğunca eklenenler** (iskelet getirmez; koşul oluşunca aynı şartlarla yazılır):
 
@@ -73,7 +73,7 @@ bootstrap ─▶ infra, features                süreç ömürlü nesneleri bir 
 | Sağlayıcı arayüzü (posta gönderici protokolü gibi) | lib portları ya da feature | core sağlayıcı bilmez |
 | İş saat dilimi, eşikler, sınırlar | `config` | Ürün ayarıdır |
 
-Denetim (CR, uyarı): config, bootstrap ve main dışında ortam okuması; `core/clock.py` ve `core/ids.py` varken başka yerde doğrudan `datetime.now` ya da `uuid4`; süreç girişi olup hiçbir yerde kayıt yapılandırması olmaması. Ayrıntı: [core.md](../../docs/backend/core.md).
+Denetim: CR uyarısı ([rules.md](../../docs/backend/rules.md#cr-core-standartları)); geçiş adımları [core.md](../../docs/backend/core.md).
 
 ## Yüzeyin dış sisteme ihtiyacı (kimlik doğrulama gibi)
 

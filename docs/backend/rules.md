@@ -425,9 +425,9 @@ HATA   [C6] src/app/features/orders/service.py: satır 16: global durum; nesneyi
 ### CR: core standartları
 
 **Ne denetler.** Üç uyarı:
-- Ortam değişkeni `config` dışında okunuyor (`os.environ`, `os.getenv`); `bootstrap.py` ve `main.py` sayılmaz, `lib` L1'dir.
-- `core/clock.py` varken başka katmanda `datetime.now()`, `datetime.utcnow()` ya da `date.today()`; `core/ids.py` varken `uuid4()` ya da `uuid1()`. Dosya başına ilk satır bildirilir.
-- `bootstrap.py` ya da `main.py` var ama hiçbir yerde kayıt yapılandırması yok (`basicConfig`, `dictConfig`, `fileConfig`, `configure_logging`, `structlog.configure`).
+- Ortam değişkeni `config` dışında okunuyor (`os.environ`, `os.getenv`); `bootstrap.py` ve `main.py` sayılmaz, `lib` L1'dir. core da sayılır (giriş ölçütü: core ortam okumaz).
+- `core/clock.py` varken başka bir dosyada (`core/clock.py` dışında) `datetime.now()`, `datetime.utcnow()` ya da `date.today()`; `core/ids.py` varken `uuid4()` ya da `uuid1()`. Model varsayılanı olarak verilmesi de sayılır (`default_factory=uuid4`, `default=datetime.utcnow`). `time.time()` sayılmaz (süre ölçümünde meşru). Dosya başına ilk satır bildirilir.
+- `bootstrap.py` ya da `main.py` var ama hiçbir yerde kayıt yapılandırma **çağrısı** yok (`basicConfig`, `dictConfig`, `fileConfig`, `configure_logging`, `structlog.configure`; tanım ve import sayılmaz).
 
 **Neden.** Ayar tek yerde ve açılışta doğrulanmazsa eksik değişken ya beklenmedik yerde çöker ya hiç görünmez. Saat ve kimlik tek yerden gelmezse zaman testte sabitlenemez, kimlikler sırasız kalır. Kayıt yapılandırılmazsa satırlar WARNING düzeyinde düz metindir ve istek kimliği taşımaz. Var olan projeleri kırmamak için uyarıdır.
 

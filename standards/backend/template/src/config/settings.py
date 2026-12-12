@@ -1,7 +1,5 @@
-"""Ayarlar: ortam değişkeni yalnız burada okunur. bootstrap.start açılışta bir kez yükler; eksik zorunlu değişkenlerin
-hepsi tek hatada listelenir. Alan adı ortam değişkeninin küçük harfli hâlidir (database_url <- DATABASE_URL);
-varsayılanı olmayan alan zorunludur. Değer metin gelir: sayı ya da liste gerekiyorsa __post_init__'te çevrilir
-(frozen: object.__setattr__(self, "rate", float(self.rate)))."""
+"""Ayarlar: ortam değişkeni yalnız burada okunur (alan adı = değişkenin küçük harfli hâli; varsayılansız alan zorunlu).
+Ayrıntı: docs/backend/core.md "config"."""
 import os
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, fields
@@ -21,7 +19,7 @@ class Settings:
         values, missing = {}, []
         for f in fields(cls):
             key = f.name.upper()
-            if key in env:
+            if env.get(key, "") != "":   # boş değer yok sayılır: compose ${X} tanımsızsa boş gelir
                 values[f.name] = env[key]
             elif f.default is MISSING and f.default_factory is MISSING:
                 missing.append(key)

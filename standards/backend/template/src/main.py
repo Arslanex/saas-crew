@@ -22,7 +22,7 @@ def http_app(names: list[str] | None = None):
 def main(argv: list[str]) -> int:
     if argv[:1] == ["http"]:
         import uvicorn
-        uvicorn.run(http_app(argv[1:] or None), host="127.0.0.1", port=8000)
+        uvicorn.run(http_app(argv[1:] or None), host="127.0.0.1", port=8000, log_config=None)   # kayıt bootstrap'ta: JSON
         return 0
     print(__doc__)
     return 2

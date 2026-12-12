@@ -27,8 +27,7 @@ Bir iş kavramı sırf iki feature kullanıyor diye `core`'a taşınmaz. İki ay
 ```text
 core/
 ├── __init__.py      tek cümlelik amaç
-├── errors.py        AppError: bütün iş hatalarının tabanı (code taşır)
-├── errors.py        ayrıca ProviderError ailesi: RateLimited, Unavailable, Rejected, Misconfigured
+├── errors.py        AppError (iş hatası tabanı, code taşır) + ProviderError ailesi
 ├── actor.py         Actor(id, tenant_id, roles), Actor.system(): isteği ya da işi başlatan kimlik
 ├── events.py        Event: feature'lar arası olay zarfı (id: new_id)
 ├── clock.py         zaman standardı: Clock, SystemClock, to_iso, from_iso
@@ -80,11 +79,11 @@ Servisler ve depolar zamanı constructor'dan aldıkları `Clock`'tan alır (`sel
 
 ### Kimlik (ids)
 
-`new_id()` zaman sıralı UUIDv7 üretir (RFC 9562): indekste yan yana düşer, oluşma sırasını taşır. Model varsayılanları, depolar ve olay zarfı bunu kullanır; `core/ids.py` varken başka yerde `uuid4()` CR uyarısıdır.
+`new_id()` zaman sıralı UUIDv7 üretir (RFC 9562): indekste yan yana düşer; sıra milisaniye çözünürlüğündedir. Model varsayılanları, depolar ve olay zarfı bunu kullanır; `core/ids.py` varken başka yerde `uuid4()` çağrısı ya da `default_factory=uuid4` gibi model varsayılanı CR uyarısıdır.
 
 ### Bağlam (context)
 
-`bound(request_id=..., actor_id=...)` bloğu boyunca bağlamı kurar ve sonunda geri alır; `current()` okur. HTTP `request_id` ara katmanı istek kimliğini ve correlation'ı yazar; worker işi koşarken işin kimliğini ve olayın `causation_id`'sini yazar. Kayıt filtresi (`infra/telemetry`) her satıra bunları ekler. Eşzamanlı istekler birbirinin bağlamını görmez (contextvars).
+`bound(request_id=..., actor_id=...)` bloğu boyunca bağlamı kurar ve sonunda geri alır; `current()` okur. HTTP `request_id` ara katmanı istek kimliğini ve correlation'ı yazar ve çöken isteği bağlam kapanmadan kaydeder. Worker işi koşarken aynısını `bound(...)` ile yapmalıdır (iskelet şimdilik yalnız HTTP'de yazar). Kayıt filtresi (`infra/telemetry`) her satıra bunları ekler; `Event` `correlation_id` ve `causation_id` varsayılanını bağlamdan alır. Eşzamanlı istekler birbirinin bağlamını görmez (contextvars).
 
 ### Event
 
@@ -110,7 +109,12 @@ Kurallar:
 
 ## Kayıt (infra/telemetry)
 
-Yeni backend projesi `infra/telemetry` paketiyle gelir: `configure_logging(level)` her satırı tek JSON olarak yazar (zaman UTC "Z", düzey, kaydedici, ileti, bağlamdaki istek ve correlation kimliği, istisnada iz). `bootstrap.start()` onu süreç başında bir kez çağırır; paketi yalnız bootstrap kullanır, bu yüzden B5 onu hata saymaz (`core.yaml` `process_setup`). Kayıt yazmak her yerde `logging.getLogger(__name__)` ile yapılır. Var olan projede paket yoksa: `nightshift layout scaffold infra telemetry --kind telemetry`, sonra `bootstrap`'ta `configure_logging(settings.log_level)`.
+Yeni backend projesi `infra/telemetry` paketiyle gelir: `configure_logging(level)` her satırı tek JSON olarak yazar (zaman UTC "Z", düzey, kaydedici, ileti, bağlamdaki istek ve correlation kimliği, istisnada iz). `bootstrap.start()` onu süreç başında bir kez çağırır; paketi yalnız bootstrap kullanır, bu yüzden B5 onu hata saymaz (`core.yaml` `process_setup`). Kayıt yazmak her yerde `logging.getLogger(__name__)` ile yapılır. `main.py` uvicorn'u `log_config=None` ile başlatır: uvicorn'un kendi satırları da JSON'a akar.
+
+Var olan projeye geçiş:
+1. `nightshift layout scaffold infra telemetry --kind telemetry` (yoksa `core/context.py`'yi de yazar).
+2. `bootstrap`'ta süreç başında bir kez `configure_logging(settings.log_level)`; uvicorn'a `log_config=None`.
+3. Saat ve kimlik standardı için `standards/backend/template/src/core/clock.py` ve `ids.py` `core/`'a kopyalanır; o andan sonra doğrudan `datetime.now` ve `uuid4` CR uyarısı verir, taşıma görev olarak planlanır.
 
 ## Örnekler
 

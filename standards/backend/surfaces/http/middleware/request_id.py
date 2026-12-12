@@ -1,7 +1,11 @@
 """Her isteğe kimlik: gelen X-Request-ID korunur, yoksa üretilir; yanıta yazılır ve istek boyunca bağlama konur
 (kayıt satırları ve olaylar bununla izlenir)."""
+import logging
+
 from app.core.context import bound
 from app.core.ids import new_id
+
+log = logging.getLogger(__name__)
 
 
 class Middleware:
@@ -21,4 +25,8 @@ class Middleware:
 
         text = rid.decode("latin-1")
         with bound(request_id=text, correlation_id=text):
-            await self.app(scope, receive, stamped)
+            try:
+                await self.app(scope, receive, stamped)
+            except Exception:   # çöken istek bağlam kapanmadan kayda düşer: satır istek kimliğini taşır
+                log.exception("istek hatası: %s %s", scope.get("method"), scope.get("path"))
+                raise

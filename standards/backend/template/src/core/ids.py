@@ -1,5 +1,5 @@
 """Kimlik standardı: zaman sıralı UUIDv7 (RFC 9562). Modellerin varsayılanı, depolar ve olaylar kimliği buradan alır;
-uuid4 çağrılmaz. Sıralı kimlik indekste yan yana düşer ve oluşma sırasını taşır."""
+uuid4 çağrılmaz. Sıralı kimlik indekste yan yana düşer; sıra milisaniye çözünürlüğündedir (aynı milisaniye içinde rastgele)."""
 import os
 import time
 from uuid import UUID

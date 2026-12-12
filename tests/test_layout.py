@@ -425,8 +425,43 @@ class CoreStandards(unittest.TestCase):
         p = Proj(std="backend", profile="sql")
         text = (p.root / "src/app/bootstrap.py").read_text()
         p.write("src/app/bootstrap.py", text.replace("    configure_logging(settings.log_level)\n", ""))
-        p.write("src/app/infra/telemetry/logs.py", "x = 1\n")
-        self.assertTrue(any(r == "CR" and "kayıt" in m for r, _, m in p.check()[1]))
+        warns = p.check()[1]
+        self.assertTrue(any(r == "CR" and "kayıt" in m for r, _, m in warns), warns)   # tanım ve import çağrı sayılmaz
+        self.assertFalse([w for w in warns if w[0] == "B5" and "telemetry" in w[1]], warns)
+
+    def test_model_defaults_and_core_files_are_checked(self):
+        p = Proj(std="backend", profile="sql")
+        p.scaffold("features", "orders", "flat")
+        p.write("src/app/features/orders/helpers.py", "from dataclasses import field\nfrom datetime import datetime\nfrom uuid import uuid4\n"
+                "A = field(default_factory=uuid4)\nB = field(default_factory=datetime.utcnow)\n")
+        p.write("src/app/core/week.py", "import os\nX = os.environ.get('X')\n")
+        cr = {(f, m.split(";")[0]) for r, f, m in p.check()[1] if r == "CR"}
+        self.assertEqual(len([f for f, _ in cr if f.endswith("helpers.py")]), 2, cr)
+        self.assertTrue(any(f.endswith("core/week.py") for f, _ in cr), cr)
+
+    def test_telemetry_scaffold_brings_context_on_older_projects(self):
+        p = Proj(std="backend", profile="sql")
+        for f in ("core/context.py", "infra/telemetry/__init__.py", "infra/telemetry/logs.py"):
+            (p.root / "src/app" / f).unlink()
+        (p.root / "src/app/infra/telemetry").rmdir()
+        text = (p.root / "arch/architecture.yaml").read_text().replace("infra: [telemetry, database]", "infra: [database]")
+        p.write("arch/architecture.yaml", text)
+        made = p.scaffold("infra", "telemetry", "telemetry")
+        self.assertIn("src/app/core/context.py", made)
+        self.assertTrue(any("configure_logging" in m for m in made))
+        out = subprocess.run([sys.executable, "-c", "import app.infra.telemetry"], cwd=p.root / "src", capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_skeleton_settings_and_event_context(self):
+        p = Proj(std="backend", profile="sql")
+        code = ("import dataclasses\nfrom app.config.settings import Settings, SettingsError\n"
+                "@dataclasses.dataclass(frozen=True, kw_only=True)\nclass S(Settings):\n    database_url: str\n"
+                "try:\n    S.from_env({'DATABASE_URL': ''})\n    print('geçti')\nexcept SettingsError as e:\n    print(e)\n"
+                "from app.core.context import bound\nfrom app.core.events import Event\nfrom app.core.clock import SystemClock\n"
+                "with bound(request_id='r1', correlation_id='c1'):\n    e = Event(type='a.b', occurred_at=SystemClock().now())\n"
+                "print(e.correlation_id, e.causation_id)\n")
+        out = subprocess.run([sys.executable, "-c", code], cwd=p.root / "src", capture_output=True, text=True)
+        self.assertEqual(out.stdout.split("\n")[:2], ["eksik ortam değişkenleri: DATABASE_URL", "c1 r1"], out.stderr)
 
 
 class LibRules(unittest.TestCase):

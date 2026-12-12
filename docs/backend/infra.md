@@ -22,7 +22,7 @@ Bu belge `infra/` katmanını anlatır: veritabanı, nesne deposu, önbellek, e-
 
 ## Paket türleri
 
-`nightshift layout scaffold infra <ad> --kind ...` ile açılır. Tür verilmezse `store`, `database`, `db` ve `storage` adları profile göre veri iskeletini (SQL'de `database`, NoSQL'de `store`), başka adlar `client` iskeletini alır.
+`nightshift layout scaffold infra <ad> --kind ...` ile açılır. Tür verilmezse `store`, `database`, `db` ve `storage` adları profile göre veri iskeletini (SQL'de `database`, NoSQL'de `store`), başka adlar `client` iskeletini alır. `--kind telemetry` kayıt yapılandırması paketidir (yeni projede `infra/telemetry` olarak gelir; bkz. [core.md](core.md) "Kayıt").
 
 | Tür | Ne için | Profil |
 |---|---|---|

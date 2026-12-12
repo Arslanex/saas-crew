@@ -681,8 +681,8 @@ def import_violations(cfg: Cfg, files: dict[str, str]) -> tuple[list[Violation],
             continue  # kullanıcı katmanı henüz yok: kural erken
         for pkg in sorted({pkg_of(r) for r in files if layer_of(cfg, r) == layer and pkg_of(r)}):
             got = users.get((layer, pkg), set())
-            if f"{layer}/{pkg}" in (core.get("process_setup") or []) and got <= {"bootstrap", "main"} and got:
-                continue   # süreç başında bir kez kurulan paket (kayıt yapılandırması): kullanıcısı bootstrap
+            if f"{layer}/{pkg}" in (core.get("process_setup") or []):
+                continue   # süreç başında bir kez kurulan paket (kayıt yapılandırması): kullanıcısı bootstrap; çağrılmıyorsa CR der
             if not got:
                 warns.append(("B5", f"{layer}/{pkg}", "kullanıcısı yok (silinebilir mi?)"))
             elif not got & set(allowed_layers):
@@ -882,45 +882,51 @@ def migration_warnings(files: dict[str, str], outside: dict[str, str] | None = N
 ENGINE_CALLS = ("create_engine", "create_async_engine", "engine_from_config", "async_engine_from_config")
 
 
-LOG_SETUP = re.compile(r"\b(basicConfig|dictConfig|fileConfig|configure_logging|structlog\.configure)\s*\(")
+LOG_SETUP = {"basicConfig", "dictConfig", "fileConfig", "configure_logging"}
+CLOCK_CALLS, ID_CALLS = {"now", "utcnow", "today"}, {"uuid4", "uuid1"}
+
+
+def _leaf(n) -> tuple[str, str]:
+    """Çağrı ya da başvuru adı ve sahibi: datetime.now -> (now, datetime); uuid4 -> (uuid4, "")."""
+    if isinstance(n, ast.Attribute):
+        owner = n.value
+        return n.attr, owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", "")
+    return getattr(n, "id", ""), ""
 
 
 def core_warnings(cfg: Cfg, files: dict[str, str]) -> list[Violation]:
     """CR (issue #14, uyarı): core'un küçük standartları atlanıyor. Ortam yalnız config'te (bootstrap ve main hariç)
-    okunur; core/clock.py ya da core/ids.py varken başka yerde doğrudan saat ya da uuid4 çağrılmaz; bir süreç girişi
-    varken kayıt hiç yapılandırılmamışsa uyarır. lib'deki ortam ve saat L1'dir, burada tekrar sayılmaz."""
+    okunur; core/clock.py ya da core/ids.py varken başka yerde doğrudan saat ya da uuid4 çağrılmaz ve model varsayılanı
+    olarak verilmez; bir süreç girişi varken kayıt hiç yapılandırılmamışsa uyarır. lib L1'dir, burada sayılmaz."""
     out: list[Violation] = []
     has_clock, has_ids = "core/clock.py" in files, "core/ids.py" in files
     env_reads = deploymap().env_reads
+    logged = False
     for rel, text in sorted(files.items()):
         layer = layer_of(cfg, rel)
-        if layer in ("config", "core", "lib") or rel in ("bootstrap.py", "main.py"):
-            continue
-        if env_reads(text):
-            out.append(("CR", rel, "ortam değişkeni config dışında okunuyor; Settings'e alan ekle, bootstrap değeri verir (uyarı)"))
         try:
             tree = ast.parse(text)
         except SyntaxError:
             continue
-        clock = ids = None
-        for n in ast.walk(tree):
-            if not isinstance(n, ast.Call):
-                continue
-            f = n.func
-            leaf = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            owner = f.value if isinstance(f, ast.Attribute) else None
-            owner_name = owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", "")
-            if has_clock and clock is None and leaf in ("now", "utcnow", "today") and owner_name in ("datetime", "date"):
-                clock = n.lineno
-            if has_ids and ids is None and leaf in ("uuid4", "uuid1"):
-                ids = n.lineno
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        logged = logged or any(_leaf(c.func)[0] in LOG_SETUP or _leaf(c.func) == ("configure", "structlog") for c in calls)
+        if layer == "lib":
+            continue
+        if layer != "config" and rel not in ("bootstrap.py", "main.py") and env_reads(text):
+            out.append(("CR", rel, "ortam değişkeni config dışında okunuyor; Settings'e alan ekle, bootstrap değeri verir (uyarı)"))
+        refs = [c.func for c in calls] + [k.value for c in calls for k in c.keywords
+                                          if k.arg in ("default", "default_factory", "onupdate")]   # model varsayılanı
+        clock = next((r.lineno for r in refs if has_clock and rel != "core/clock.py" and _leaf(r)[0] in CLOCK_CALLS
+                      and _leaf(r)[1] in ("datetime", "date")), None)
+        ids = next((r.lineno for r in refs if has_ids and rel != "core/ids.py" and _leaf(r)[0] in ID_CALLS), None)
         if clock:
             out.append(("CR", rel, f"satır {clock}: doğrudan sistem saati; zamanı core.clock Clock'tan al (bootstrap verir) (uyarı)"))
         if ids:
             out.append(("CR", rel, f"satır {ids}: rastgele uuid; kimliği core.ids.new_id üretir (zaman sıralı) (uyarı)"))
-    if ("bootstrap.py" in files or "main.py" in files) and not any(LOG_SETUP.search(t) for t in files.values()):
-        out.append(("CR", "bootstrap.py", "kayıt hiç yapılandırılmıyor (düzey ve bağlam yok); süreç başında bir kez "
-                    "configure_logging çağır: nightshift layout scaffold infra telemetry --kind telemetry (uyarı)"))
+    entry = next((f for f in ("bootstrap.py", "main.py") if f in files), None)
+    if entry and not logged:
+        out.append(("CR", entry, "kayıt hiç yapılandırılmıyor (düzey ve bağlam yok); bootstrap süreç başında bir kez "
+                    "configure_logging çağırır. Paket yoksa: nightshift layout scaffold infra telemetry --kind telemetry (uyarı)"))
     return out
 
 
@@ -1840,6 +1846,13 @@ def scaffold(project: Path, layer: str, name: str, kind: str, position: str, pur
             body = body.replace(PURPOSE, " ".join(purpose.split()).replace('"' * 3, "'" * 3))
         out.write_text(body, encoding="utf-8")
         made.append(out.relative_to(project).as_posix())
+    ctx = cfg.src / "core" / "context.py"
+    if kind == "telemetry" and not ctx.exists():   # kayıt filtresi bağlamı okur; eski projede core/context.py yok
+        ctx.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(STANDARDS / "backend" / "template" / "src" / "core" / "context.py", ctx)
+        made.append(ctx.relative_to(project).as_posix())
+    if kind == "telemetry":
+        made.append("sonra: bootstrap'ta süreç başında bir kez configure_logging(settings.log_level) çağır (docs/backend/core.md \"Kayıt\")")
     if not purpose and any(PURPOSE in b for b in files.values()):
         made.append(f"not: {layer}/{name}/__init__ amaç satırı yer tutucu; doldurulana kadar check D1 der (--purpose \"<tek cümle>\")")
     flows = project / FLOWS_DIR / name / f"{name}.yaml"

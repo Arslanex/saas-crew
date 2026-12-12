@@ -1,11 +1,12 @@
 import json
 import logging
 import sys
+from dataclasses import fields
 from datetime import datetime, timezone
 
-from app.core.context import current
+from app.core.context import Context, current
 
-FIELDS = ("request_id", "correlation_id", "causation_id", "actor_id", "tenant_id")
+FIELDS = tuple(f.name for f in fields(Context))
 
 
 class ContextFilter(logging.Filter):
@@ -22,7 +23,7 @@ class JsonFormatter(logging.Formatter):
     """Satır başına bir JSON: zaman (UTC, Z), düzey, kaydedici, ileti, bağlam; istisnada iz."""
 
     def format(self, record: logging.LogRecord) -> str:
-        line = {"time": datetime.fromtimestamp(record.created, timezone.utc).isoformat().replace("+00:00", "Z"),
+        line = {"time": datetime.fromtimestamp(record.created, timezone.utc).isoformat().replace("+00:00", "Z"),   # core.clock.to_iso biçimi
                 "level": record.levelname, "logger": record.name, "message": record.getMessage()}
         line.update({name: getattr(record, name) for name in FIELDS if getattr(record, name, None)})
         if record.exc_info:
